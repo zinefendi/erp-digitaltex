@@ -1,0 +1,30 @@
+const { chromium } = require('playwright');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = []; p.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
+  p.on('dialog', (d) => { console.log('DIALOG', d.message().slice(0, 60).replace(/\n/g, ' ')); d.accept(); });
+  await p.goto('http://127.0.0.1:8092/');
+  await p.fill('#c-id', 'zine'); await p.fill('#c-mdp', 'Provisoire-1234'); await p.press('#c-mdp', 'Enter'); await sleep(2000);
+  if (await p.isVisible('#m-actuel')) { await p.fill('#m-actuel','Provisoire-1234'); await p.fill('#m-nouveau','Nouveau-Mdp-2026x'); await p.fill('#m-conf','Nouveau-Mdp-2026x'); await p.press('#m-conf','Enter'); await sleep(2000); }
+  await p.evaluate(() => { location.hash = '#commercial/commandes'; }); await sleep(1500);
+  console.log('menu commercial :', (await p.$$eval('#panneau a .tx, .fonctions a .tx, nav a .tx', (l) => l.map((x) => x.firstChild.textContent.trim()))).slice(0, 14).join(' | '));
+  await p.evaluate(() => { location.hash = '#infographie/studio'; }); await sleep(28000);
+  const fr = p.frames().find((f) => /studio\/index/.test(f.url()));
+  const R = (fn, arg) => fr.evaluate(fn, arg);
+  await p.screenshot({ path: '/tmp/shots/s1_etape1.png' });
+  const q = (sel) => R((s) => { const r = document.querySelector('#ps').shadowRoot; const e = r.querySelector(s); if (e) { e.click(); return true; } return false; }, sel);
+  console.log('étapes :', await R(() => [...document.querySelector('#ps').shadowRoot.querySelectorAll('[data-fsteps] button')].map((x) => x.textContent).join(' > ')));
+  await q('.fsteps button[data-tab=order]'); await sleep(2500);
+  await p.screenshot({ path: '/tmp/shots/s1_etape4.png' });
+  await q('[data-a=fcreer]'); await sleep(5000);
+  console.log('état :', await R(() => document.querySelector('#ps').shadowRoot.querySelector('[data-fstate]').textContent));
+  await p.screenshot({ path: '/tmp/shots/s1_creee.png' });
+  await R(() => { const r = document.querySelector('#ps').shadowRoot; const s = r.querySelector('[data-ff=clientcmd]'); if (s) { s.selectedIndex = 1; } });
+  await q('[data-a=fproposer]'); await sleep(12000);
+  console.log('état :', await R(() => document.querySelector('#ps').shadowRoot.querySelector('[data-fstate]').textContent));
+  await p.screenshot({ path: '/tmp/shots/s1_proposee.png' });
+  await q('[data-a=facompleter]'); await sleep(2000);
+  console.log('hash', await p.evaluate(() => location.hash), (await p.textContent('#contenu')).replace(/\s+/g, ' ').slice(0, 160));
+  console.log(errs.join('\n')); await b.close();
+})();

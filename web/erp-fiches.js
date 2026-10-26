@@ -222,6 +222,12 @@ function ouvrirEn3D(f, vid) {
   setTimeout(() => { try { versCadres({ type: 'ouvrir-fiche', fiche_id: f.id, version_id: vid }); } catch (_) { /* */ } }, 1500);
 }
 
+// Studio 3D → ERP : navigation demandée par le studio (Bibliothèque, Commandes à compléter, Catalogue, Gestion)
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data || !e.data.erp) return;
+  if (e.data.type === 'aller' && /^#[a-z_]+\/[a-z_]+$/.test(e.data.hash || '')) location.hash = e.data.hash;
+  if (e.data.type === 'fiche-proposee-studio') toast(`Fiche proposée : commande à compléter n° ${e.data.brouillon_id} créée pour le commercial.`);
+});
 // Studio 3D → ERP : « Proposer au commercial » depuis la barre de la fiche dans le studio
 addEventListener('message', async (e) => {
   if (e.origin !== location.origin || !e.data || !e.data.erp || e.data.type !== 'fiche-proposer') return;
@@ -457,12 +463,23 @@ route = async function () {
 
 /* ================================================================ menus */
 (function brancherMenus() {
-  Object.assign(MODS.infographie.f, { fiches: { t: 'natif', ecran: 'bibliotheque', ico: 'doc', libelle: 'Bibliothèque des fiches', d: 'Fiches techniques versionnées : 3D, versions, duplication, proposition au commercial' } });
-  Object.assign(MODS.commercial.f, { a_completer: { t: 'natif', ecran: 'aCompleter', fonction: 'commandes', ico: 'list', libelle: 'Commandes à compléter', d: 'Proposées par l’Infographie : quantités, prix, validation → CMD + OF' },
-    codes_barres: { t: 'natif', ecran: 'codesBarres', ico: 'hash', libelle: 'Codes-barres', d: 'Un code par taille × couleur, code sachet, pièces par sachet' } });
-  Object.assign(MODS.production.f, { etiquettes: { t: 'natif', ecran: 'etiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Composition (FR/AR, entretien, QR) et emballage ; aperçu PDF, Excel' } });
-  Object.assign(MODS.stock_mp.f, { compositions: { t: 'natif', ecran: 'compositions', fonction: 'articles', ico: 'list', libelle: 'Composition des tissus', d: 'Fibres % et entretien FR / AR' } });
-  Object.assign(MODS.parametres.f, { etiquettes: { t: 'natif', ecran: 'paramEtiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Origine, réserve, format, préfixe GS1, fibres' } });
+  // insère des fonctions à une place précise du menu (l'ordre des clés = l'ordre d'affichage)
+  const placer = (mod, apres, ajouts, enTete) => {
+    const f = MODS[mod].f, out = {};
+    if (enTete) Object.assign(out, ajouts);
+    for (const [k, v] of Object.entries(f)) { if (ajouts[k]) continue; out[k] = v; if (k === apres) Object.assign(out, ajouts); }
+    if (!enTete && !Object.keys(ajouts).every((k) => out[k])) Object.assign(out, ajouts);
+    MODS[mod].f = out;
+  };
+  // Infographie : la procédure commence par la Bibliothèque des fiches, puis le Studio 3D, puis le Catalogue
+  placer('infographie', null, { fiches: { t: 'natif', ecran: 'bibliotheque', ico: 'doc', libelle: 'Bibliothèque des fiches', d: 'Toutes les fiches techniques : créer, ouvrir en 3D, versions, proposer au commercial' } }, true);
+  MODS.infographie.f.studio = { ...MODS.infographie.f.studio, d: 'Créer ou modifier une fiche technique en 4 étapes : produit, logo / texte, marquage, fiche' };
+  // Commercial : « Commandes à compléter » juste sous « Commandes »
+  placer('commercial', 'commandes', { a_completer: { t: 'natif', ecran: 'aCompleter', fonction: 'commandes', ico: 'check', libelle: 'Commandes à compléter', d: 'Fiches proposées par l’Infographie : quantités, prix, valider → CMD + OF' } });
+  placer('commercial', 'produits_finis', { codes_barres: { t: 'natif', ecran: 'codesBarres', ico: 'hash', libelle: 'Codes-barres', d: 'Un code par taille × couleur, code sachet, pièces par sachet' } });
+  placer('production', 'pointage', { etiquettes: { t: 'natif', ecran: 'etiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Composition (FR/AR, entretien, QR) et emballage ; rouleau TSC, PDF, Excel' } });
+  placer('stock_mp', 'fiches', { compositions: { t: 'natif', ecran: 'compositions', fonction: 'articles', ico: 'list', libelle: 'Composition des tissus', d: 'Fibres % et entretien FR / AR' } });
+  placer('parametres', 'factures_param', { etiquettes: { t: 'natif', ecran: 'paramEtiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Origine, réserve, format, préfixe GS1, fibres' } });
 })();
 
 /* ================================================================ Codes-barres produit (Commercial) */

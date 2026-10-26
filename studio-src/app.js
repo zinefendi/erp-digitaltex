@@ -110,17 +110,47 @@ export async function mountStudio(host, cfgIn = {}) {
   applyCatalog((cfg.catalog || []).filter((e) => !e.hidden)); // v3.1 : produits masqués dans les paramètres
   const SHOP = cfg.shopEnabled && cfg.shop && cfg.shop.articles ? cfg.shop : null;
   const ATELIER = cfg.mode === 'atelier'; // v3 Windows : la commande devient un PDF unique de fiches techniques
+  // ERP 0.15.1 : dans l'ERP web, une seule procédure — 4 étapes qui aboutissent à une FICHE TECHNIQUE (plus de panier ni de commande dans le studio)
+  const ERPF = ATELIER && !!cfg.erpFiche;
   // v2.4.0 : toutes les tailles sont du texte (« M », « 38 », « Taille unique ») — les tailles en chiffres bloquaient l'étape 4.
   if (SHOP) for (const A of Object.values(SHOP.articles)) { A.sizes = (A.sizes || []).map((z) => String(z)); if (A.sp) A.sp = Object.fromEntries(Object.entries(A.sp).map(([k, v]) => [String(k), +v])); }
   PALETTE = SHOP && SHOP.colors && SHOP.colors.length ? SHOP.colors : COLORS;
   const colorName = (hex) => { const f = PALETTE.find((c) => c[1].toLowerCase() === String(hex).toLowerCase()) || COLORS.find((c) => c[1].toLowerCase() === String(hex).toLowerCase()); return f ? f[0] : 'Couleur personnalisée'; };
   // ERP : compte sans le droit « prix » → aucun montant n'est affiché (le serveur fixe les prix)
-  const NOPRICE = !!cfg.noPrice;
+  const NOPRICE = !!cfg.noPrice || ERPF; // une fiche technique ne montre jamais de prix (le commercial les saisit à la validation)
   const money = (v) => { if (NOPRICE) return ''; const m = (SHOP && SHOP.money) || { sym: cfg.currency || '€', pos: 'right_space', dec: 2, ds: ',', ts: ' ' }; let n = (Math.round(v * 10 ** m.dec) / 10 ** m.dec).toFixed(m.dec); let [i, d] = n.split('.'); i = i.replace(/\B(?=(\d{3})+(?!\d))/g, m.ts); n = d ? i + m.ds + d : i; return { left: m.sym + n, right: n + m.sym, left_space: m.sym + ' ' + n, right_space: n + ' ' + m.sym }[m.pos] || n + ' ' + m.sym; };
   loadWebFonts();
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = '';
   const style = document.createElement('style'); style.textContent = css; root.appendChild(style);
+  if (cfg.mode === 'atelier' && cfg.erpFiche) { const st2 = document.createElement('style'); st2.textContent = `
+.erpf .top{gap:8px}
+.erpf .pill.ghostp{background:#fff;color:var(--brand-d);font-weight:700}
+.erpf .fstate{display:flex;flex-direction:column;line-height:1.15;padding:0 6px;min-width:150px}
+.erpf .fstate b{font-size:13px}.erpf .fstate small{font-size:11px;opacity:.85}
+.erpf .fstate .st-proposee{color:#ffd27a}.erpf .fstate .st-validee,.erpf .fstate .st-en_production{color:#8fe3a8}
+.erpf .fsteps{display:flex;gap:4px;list-style:none;margin:0 0 0 8px;padding:0}
+.erpf .fsteps button{display:flex;align-items:center;gap:6px;height:34px;padding:0 12px 0 6px;border-radius:999px;background:rgba(255,255,255,.10);color:#dbe7f3;font-size:12.5px;font-weight:600;white-space:nowrap}
+.erpf .fsteps button i{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.18);font-style:normal;font-size:12px}
+.erpf .fsteps button.fait i{background:#3ccf7a;color:#fff}
+.erpf .fsteps button.on{background:#fff;color:var(--brand-d)}.erpf .fsteps button.on i{background:var(--brand);color:#fff}
+.erpf .fsteps li+li:before{content:"";display:inline-block;width:10px;height:2px;background:rgba(255,255,255,.35);vertical-align:middle;margin-right:4px}
+.erpf .fsteps li{display:flex;align-items:center}
+.erpf .rail .rail-sep{width:40px;border:0;border-top:1px solid rgba(255,255,255,.2);margin:8px 0}
+.erpf .rail button.outil{opacity:.75;height:50px}
+.erpf .fiche-resume{display:flex;gap:10px;align-items:center;background:var(--brand-l);border-radius:12px;padding:10px;margin:6px 0 12px}
+.erpf .fiche-resume svg{width:40px;height:40px}.erpf .fiche-resume em{display:block;font-style:normal;font-size:12px;color:var(--ink-2)}
+.erpf .fiche-carte{border:1px solid var(--line,#d9d2c8);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13.5px}
+.erpf .st-brouillon{color:#9a6a00;font-weight:700}.erpf .st-proposee{color:#b26b00;font-weight:700}.erpf .st-validee,.erpf .st-en_production{color:#1e7a3c;font-weight:700}
+.erpf .fiche-suite{list-style:none;counter-reset:fs;padding:0;margin:0}
+.erpf .fiche-suite li{counter-increment:fs;position:relative;padding:0 0 14px 34px}
+.erpf .fiche-suite li:before{content:counter(fs);position:absolute;left:0;top:8px;width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.erpf .fiche-suite small{display:block;color:var(--ink-2);font-size:12px;margin-top:4px}
+.erpf .grid2f{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.erpf .okbox{background:#e7f6ec;border:1px solid #9fd8b2;color:#1e5c33;border-radius:10px;padding:8px 10px;margin:4px 0 10px;font-size:13px}
+@media (max-width:1250px){.erpf .fsteps span{display:none}.erpf .fsteps button{padding:0 6px}}
+@media (max-width:900px){.erpf .fsteps,.erpf .fstate{display:none}}
+`; root.appendChild(st2); }
   const store = cfg.mode === 'wp' && cfg.loggedIn ? new WPStore(cfg) : new LocalStore();
   const lsKey = 'patron-studio:';
   const S = { order: { lines: [], comment: '' }, tab: 'garment', project: { id: 'p' + Date.now(), name: 'Sans titre' }, aiImgs: [], textDraft: '', aiStyle: 'streetwear', bgRemoveTol: 38, dirty: false, myImages: [], emb: {}, pref: { gender: 'h', sleeve: 'ml' }, section: null, cartCount: (SHOP && SHOP.cartCount) || 0 };
@@ -130,8 +160,15 @@ export async function mountStudio(host, cfgIn = {}) {
     <header class="top">
       ${cfg.homeUrl ? `<a class="pill home" href="${esc(cfg.homeUrl)}" title="Retour à la page d’accueil du site">${ico('home')}<span class="txt keep">Accueil</span></a>` : ''}
       <div class="brand"><i></i><span>${esc(cfg.brand)}</span></div>
-      ${SHOP ? `<button class="price" data-a="price" title="Détail du prix"><b data-price>—</b><small data-pricesub>par pièce</small></button>` : ''}
-      <div class="namebox top-name"><label class="nb-lbl" for="ps-pname">Nom de votre création <em>(facultatif)</em><button type="button" class="nb-i" data-a="namehelp" aria-label="À quoi sert ce champ ?">i</button></label>
+      ${SHOP && !ERPF ? `<button class="price" data-a="price" title="Détail du prix"><b data-price>—</b><small data-pricesub>par pièce</small></button>` : ''}
+      ${ERPF ? `<button class="pill ghostp" data-a="biblio" title="Retour à la Bibliothèque des fiches">${ico('folder')}<span class="txt keep">Bibliothèque des fiches</span></button>
+      <div class="fstate" data-fstate><b>Nouvelle fiche</b><small>pas encore enregistrée</small></div>
+      <ol class="fsteps" data-fsteps></ol>
+      <div class="spacer"></div>
+      <button class="pill" data-a="undo" title="Annuler (Ctrl+Z)" disabled>${ico('undo')}</button>
+      <button class="pill" data-a="redo" title="Rétablir (Ctrl+Maj+Z)" disabled>${ico('redo')}</button>
+      <button class="pill" data-a="newfiche" title="Commencer une nouvelle fiche technique">${ico('plus')}<span class="txt keep">Nouvelle fiche</span></button>
+      <button class="pill" data-a="moremenu" title="Catalogue, modèles 3D, couleurs (administration)">⋯</button>` : `      <div class="namebox top-name"><label class="nb-lbl" for="ps-pname">Nom de votre création <em>(facultatif)</em><button type="button" class="nb-i" data-a="namehelp" aria-label="À quoi sert ce champ ?">i</button></label>
         <div class="nb-row"><input id="ps-pname" data-pname type="text" maxlength="60" placeholder="Ex. : Polos équipe cuisine" value="" autocomplete="off"><button class="nb-save" data-a="save" title="Enregistrer pour retrouver votre création plus tard">${ico('save')}<span>Enregistrer</span></button>${ATELIER && window.uniformDesktop && window.uniformDesktop.catalogue ? `<button class="nb-save nb-set" data-a="settings" title="Paramètres : produits, modèles 3D (GLB), zones, tailles, prix, couleurs">${ico('layers')}<span>Paramètres</span></button>` : ''}${ATELIER && window.uniformDesktop && window.uniformDesktop.db ? `<button class="nb-save nb-set" data-a="gestion" title="Gestion : commandes, avances, bons de livraison, factures, clients (Ctrl+G)">${ico('doc')}<span>Gestion</span></button>` : ''}</div>
         <div class="nb-tip" role="tooltip">Facultatif : votre création est jointe automatiquement à votre commande. Enregistrez-la seulement pour la retrouver plus tard (onglet Projets).</div></div>
       <div class="spacer"></div>
@@ -140,7 +177,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <button class="pill" data-a="redo" title="Rétablir (Ctrl+Maj+Z)" disabled>${ico('redo')}</button>
       ${SHOP && ATELIER ? `<button class="pill chalk atl-pill" data-a="atlist" title="Commande en cours : générer le PDF des fiches techniques">${ico('export')}<span class="txt keep">Fiches PDF</span><b data-cartn class="atl-n" ${S.cartCount ? '' : 'hidden'}>0</b></button>` : SHOP ? `<a class="pill cartc" data-cartc href="${esc(SHOP.cartUrl || '#')}" title="Voir le panier" ${S.cartCount ? '' : 'hidden'}>${ico('bag')}<b data-cartn>${S.cartCount}</b></a>
       <button class="pill chalk" data-tab="order">${ico('cart')}<span class="txt keep">Commander</span></button>` : `<button class="pill chalk" data-a="goexport">${ico('export')}<span class="txt">Exporter</span></button>`}
-      ${cfg.homeUrl ? `<a class="pill close" href="${esc(cfg.homeUrl)}" title="Fermer et revenir à la page d’accueil" aria-label="Fermer et revenir à la page d’accueil">${ico('x')}</a>` : ''}
+      ${cfg.homeUrl ? `<a class="pill close" href="${esc(cfg.homeUrl)}" title="Fermer et revenir à la page d’accueil" aria-label="Fermer et revenir à la page d’accueil">${ico('x')}</a>` : ''}`}
     </header>
     <nav class="rail" aria-label="Outils"></nav>
     <aside class="panel"><div class="sheet-handle"><i></i></div><div class="pbody"></div></aside>
@@ -213,15 +250,20 @@ export async function mountStudio(host, cfgIn = {}) {
 
   /* ---------- tabs ---------- */
   const TABS = [['garment', 'Produit'], ['graphics', 'Image'], ['text', 'Texte'], ['ai', 'IA'], ['marking', 'Marquage'], ['layers', 'Calques'], ['scene', 'Scène'], ['export', 'Export'], ['projects', 'Projets']];
-  if (SHOP) TABS.push(['order', 'Commander']);
+  if (SHOP) TABS.push(['order', ERPF ? 'Fiche technique' : 'Commander']);
+  if (ERPF) { const lib = { garment: 'Produit', graphics: 'Logo', text: 'Texte', marking: 'Marquage', layers: 'Calques' }; for (const t of TABS) if (lib[t[0]]) t[1] = lib[t[0]]; }
   const STEP = { garment: 1, graphics: 2, text: 2, marking: 3, order: 4 };
-  const TICON = { garment: 'garment', graphics: 'image', text: 'text', ai: 'ai', marking: 'needle', layers: 'layers', scene: 'scene', export: 'export', projects: 'folder', order: 'cart' };
+  const ETAPES = [[1, 'garment', 'Produit'], [2, 'graphics', 'Logo et texte'], [3, 'marking', 'Marquage'], [4, 'order', 'Fiche technique']];
+  const TICON = { garment: 'garment', graphics: 'image', text: 'text', ai: 'ai', marking: 'needle', layers: 'layers', scene: 'scene', export: 'export', projects: 'folder', order: ERPF ? 'doc' : 'cart' };
   const aiShown = cfg.mode === 'atelier' ? false : (cfg.mode !== 'wp' || cfg.aiEnabled);
   const RAIL = TABS.map((t) => t[0]).filter((k) => !(SHOP && k === 'scene') && !(k === 'ai' && !aiShown) && !(k === 'marking' && !SHOP));
   const tabBtn = (k, cls = '') => `<button data-tab="${k}" class="${cls}" title="${TABS.find((t) => t[0] === k)[1]}" ${STEP[k] && SHOP ? `data-step="${STEP[k]}"` : ''}>${ico(TICON[k])}<span>${TABS.find((t) => t[0] === k)[1]}</span></button>`;
-  $('.rail').innerHTML = RAIL.map((k) => tabBtn(k)).join('');
+  // mode fiche : rail = les 4 étapes numérotées (dans l'ordre), puis un séparateur et les outils secondaires
+  const RAIL_F = ['garment', 'graphics', 'text', 'marking', 'order'];
+  const RAIL_O = ['layers', 'export'];
+  $('.rail').innerHTML = ERPF ? RAIL_F.map((k) => tabBtn(k, 'etape')).join('') + '<hr class="rail-sep">' + RAIL_O.map((k) => tabBtn(k, 'outil')).join('') : RAIL.map((k) => tabBtn(k)).join('');
   // Phone: the four steps of the order path, the order tab last.
-  const MOB = SHOP ? ['garment', 'graphics', 'text', ...(aiShown ? ['ai'] : []), 'marking', 'order'] : ['garment', 'graphics', 'text', 'ai', 'layers', 'export', 'projects'];
+  const MOB = ERPF ? RAIL_F : SHOP ? ['garment', 'graphics', 'text', ...(aiShown ? ['ai'] : []), 'marking', 'order'] : ['garment', 'graphics', 'text', 'ai', 'layers', 'export', 'projects'];
   $('.mobtabs').innerHTML = MOB.map((k) => tabBtn(k, k === 'order' ? 'order' : '')).join('');
   const isMobile = () => app.clientWidth <= 900;
   function setTab(k, toggle) {
@@ -230,6 +272,7 @@ export async function mountStudio(host, cfgIn = {}) {
     S.tab = k; if (k === 'marking') S.markSeen = true; $$('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === k && !b.classList.contains('pill') && !b.classList.contains('btn')));
     panel.classList.toggle('tall', k === 'order');
     panel.classList.add('open'); render(); panel.scrollTop = 0;
+    if (ERPF) dessinerEtapes();
   }
 
   function closeSheet() { $('.panel').classList.remove('open'); $$('[data-tab]').forEach((b) => b.classList.remove('on')); }
@@ -391,7 +434,7 @@ export async function mountStudio(host, cfgIn = {}) {
     const sec = S.section && secs.some(([k]) => k === S.section) ? S.section : sectionOf(engine.garmentId);
     const list = fams.filter((f) => f.section === sec);
     const a = ARTICLES[engine.garmentId];
-    return `<div class="sec">${nameBlock()}<h2>${SHOP ? '<i class="stepn">1</i>' : ''}Choisissez votre produit</h2>
+    return `<div class="sec">${ERPF ? '' : nameBlock()}<h2>${SHOP ? '<i class="stepn">1</i>' : ''}Choisissez votre produit</h2>
       <div class="cats">${secs.map(([k, n]) => `<button data-section="${k}" class="${k === sec ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
       <div class="fams">${list.map((f) => `<button class="fam ${cur && cur.key === f.key && cur.section === f.section ? 'on' : ''}" data-family="${esc(f.section + ':' + f.key)}">${icoSvg(cur && cur.key === f.key ? a.icon : ARTICLES[pickInFamily(f)].icon || f.icon)}<b>${esc(f.label)}</b>${f.ids.length > 1 ? `<em>${f.ids.length} modèles</em>` : ''}</button>`).join('')}</div>
       <div class="picked">${sil(engine.garmentId)}<div><b>${esc(a.name)}</b><em>${variantIds(cur || { ids: [engine.garmentId] }).length > 1 ? 'Changez la variante sous l’aperçu 3D' : 'Modèle sélectionné'}</em></div></div>
@@ -402,7 +445,7 @@ export async function mountStudio(host, cfgIn = {}) {
       ${engine.g.isGLB && !SHOP ? `<div class="toggle"><span>Garder les couleurs d'origine du modèle</span><input type="checkbox" data-origcolors ${engine.g.originalColors ? 'checked' : ''}></div>` : ''}
       ${!engine.modelInfo() && cfg.mode === 'standalone' ? `<p class="note">Version simplifiée. Importez le modèle GLB exporté de CLO (<a href="${cloUrl(GARMENTS[engine.garmentId])}" target="_blank" rel="noopener">${esc((GARMENTS[engine.garmentId].clo || {}).name || 'CLO-SET')}</a>) dans l'onglet Scène.</p>` : ''}
       ${SHOP ? '' : `<div class="lbl">Matière</div><div class="chips">${Object.entries(MATERIALS).map(([id, m]) => `<button class="chip ${engine.material === id ? 'on' : ''}" data-material="${id}">${m.name}</button>`).join('')}</div>`}
-      ${SHOP ? nextBtn('graphics', 'Étape 2 : ajouter un logo ou un texte') : ''}
+      ${SHOP ? nextBtn('graphics', ERPF ? 'Suivant : 2. Logo et texte' : 'Étape 2 : ajouter un logo ou un texte') : ''}
       <div style="height:16px"></div></div>`;
   }
   // v3.3 : couleurs du col et des poignets (palette gérée dans Paramètres › Couleurs)
@@ -430,7 +473,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><select data-ostaff aria-label="Staff concerné par ce produit"><option value="">— Choisir le staff —</option>${L.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}${v && !L.includes(v) ? `<option selected>${esc(v)}</option>` : ''}<option value="__autre">Autre staff…</option></select></div>
       <p class="nb-help" style="margin-top:-2px">Imprimé dans la case « Service / Staff » de la fiche. Liste modifiable dans Paramètres › Staff.</p>`; };
   const nextBtn = (tab, label) => `<div style="height:14px"></div><button class="btn full big next" data-tab="${tab}">${label}${ico('arrow')}</button>`;
-  const skipLink = `<p class="skip"><button data-tab="order">Produit uni, sans marquage ? Passer à la commande</button></p>`;
+  const skipLink = `<p class="skip"><button data-tab="order">${ERPF ? 'Produit uni, sans logo ? Passer à la fiche technique' : 'Produit uni, sans marquage ? Passer à la commande'}</button></p>`;
   function pGraphics() {
     const L = selLayer('image');
     const faces = SIDE_KEYS.filter((sd) => engine.g.printAreas[sd]);
@@ -443,7 +486,8 @@ export async function mountStudio(host, cfgIn = {}) {
       ${S.myImages.length ? `<div class="lbl">Mes images <span>toucher pour placer</span></div><div class="mine">${S.myImages.map((m, i) => `<button data-mine="${i}" style="background-image:url('${m.thumb}')" title="${esc(m.name)}" aria-label="Placer ${esc(m.name)}"></button>`).join('')}</div>` : ''}
       <div class="toggle"><span>Retirer le fond à l'import</span><input type="checkbox" data-autobg ${S.autoBg ? 'checked' : ''}></div>
       ${L ? imageProps(L) : `<div class="note">Sur le vêtement : faites glisser le logo pour le déplacer, tirez un coin pour l’agrandir et la poignée ronde pour le faire pivoter. Sur téléphone, pincez avec deux doigts.</div>`}
-      ${SHOP ? nextBtn('marking', 'Étape 3 : impression ou broderie') + skipLink : ''}
+      ${ERPF ? `<button class="btn ghost full" data-tab="text" style="margin-top:10px">${ico('text')}Ajouter un texte (nom, prénom, slogan)</button>` : ''}
+      ${SHOP ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') + skipLink : ''}
       <div style="height:12px"></div></div>`;
   }
   function transformProps(L) {
@@ -467,7 +511,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><textarea data-newtext rows="2" placeholder="Votre texte">${esc(S.textDraft)}</textarea></div>
       <div class="lbl">Police</div>${fontBtns(S.newFont || 'Anton')}
       <div style="height:10px"></div><button class="btn full" data-a="addtext">${ico('text')}Ajouter le texte ${sideAu(engine.side)}</button>
-      ${SHOP && engine.layers.length ? nextBtn('marking', 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
+      ${SHOP && engine.layers.length ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
     return `<div class="sec"><h2>Texte</h2><p class="lead">Modifiez le texte sélectionné. <button class="chip" data-a="deselect" style="height:26px">+ Nouveau texte</button></p>
       <div class="field"><textarea data-tp="text" rows="2">${esc(L.text)}</textarea></div>
       <div class="lbl">Police</div>${fontBtns(L.font)}
@@ -477,7 +521,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><label>Espacement des lettres <span>${L.spacing}</span></label><input type="range" min="-10" max="60" step="1" value="${L.spacing}" data-tp="spacing"></div>
       <div class="toggle"><span>Contour</span><input type="checkbox" data-tp="stroke" ${L.stroke ? 'checked' : ''}></div>
       ${L.stroke ? `<div class="row"><input type="color" data-tp="strokeColor" value="${L.strokeColor}"><input type="range" min="1" max="30" value="${L.strokeW}" data-tp="strokeW"></div>` : ''}
-      <div class="props">${transformProps(L)}</div>${SHOP ? nextBtn('marking', 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
+      <div class="props">${transformProps(L)}</div>${SHOP ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
   }
   function pAI() {
     const ok = cfg.aiEnabled && (cfg.mode === 'wp' || localStorage.getItem(lsKey + 'openai'));
@@ -711,8 +755,8 @@ export async function mountStudio(host, cfgIn = {}) {
         : `<button class="chip" data-a="goface" data-face="${sd}">Ajouter un marquage ${sideAu(sd)}</button>`}</div>`;
     };
     return `<div class="sec"><h2><i class="stepn">3</i>Impression ou broderie ?</h2><p class="lead">Choisissez pour chaque face. Les textes et les logos aux couleurs unies peuvent être brodés ; les photos et les dégradés sont imprimés.</p>
-      ${used.length ? SIDE_KEYS.map(face).join('') : `<div class="empty">Ajoutez d’abord un logo ou un texte, ou commandez le produit uni.</div>`}
-      ${nextBtn('order', 'Étape 4 : tailles et quantités')}
+      ${used.length ? SIDE_KEYS.map(face).join('') : `<div class="empty">${ERPF ? 'Aucun logo ni texte : produit uni. Passez à la fiche technique.' : 'Ajoutez d’abord un logo ou un texte, ou commandez le produit uni.'}</div>`}
+      ${nextBtn('order', ERPF ? 'Suivant : 4. Fiche technique' : 'Étape 4 : tailles et quantités')}
       <div style="height:14px"></div></div>`;
   }
   function updateSteps() {
@@ -735,6 +779,7 @@ export async function mountStudio(host, cfgIn = {}) {
   }
   const orderTotals = () => { let q = 0, t = 0; for (const l of S.order.lines) for (const [z, n] of Object.entries(l.sizes)) { if (n > 0) { q += n; t += n * unitPrice(z); } } const setup = q ? marks().setup : 0; return { q, t: t + setup, setup }; };
   function pOrder() {
+    if (ERPF) return pFiche();
     const A = shopArt();
     if (!A) return `<div class="sec"><h2>Commander</h2><div class="empty">« ${esc(GARMENTS[engine.garmentId].name)} » n'est pas disponible à la commande en ligne. Choisissez un autre article dans l'onglet Vêtement.</div></div>`;
     syncOrder();
@@ -1252,59 +1297,201 @@ export async function mountStudio(host, cfgIn = {}) {
   const warm = () => { const f = familyOf(engine.garmentId); const ids = (f ? f.ids : []).filter((id) => id !== engine.garmentId && models[id] && models[id].url).slice(0, 3); let i = 0; const next = () => { if (i < ids.length) { prefetchGLB(models[ids[i++]].url); setTimeout(() => idle(next), 1500); } }; idle(next); };
   setTimeout(warm, 3000); engine.on('garment', () => setTimeout(warm, 2500));
   new ResizeObserver(() => drawTape()).observe($('.tape')); engine.on('ruler', (ri) => drawTape(ri));
-  /* ---------- ERP 0.15.0 : mode « fiche technique » (ouverte depuis la Bibliothèque des fiches) ----------
-   * La composition est enregistrée dans la version brouillon de la fiche sur le serveur (config 3D + vignette) ;
-   * une version proposée ou validée s'ouvre en lecture seule (la modifier = « Nouvelle version » dans l'ERP). */
-  const FICHE = { v: null, ligne: 0 };
+  /* ---------- ERP 0.15.1 : procédure unique « fiche technique » en 4 étapes ----------
+   * 1 Produit · 2 Logo et texte · 3 Marquage · 4 Fiche technique (créer / enregistrer / aperçu PDF / proposer au commercial).
+   * Les données vivent sur le serveur (fiches.versions) ; une version proposée ou validée est en lecture seule. */
+  const FICHE = { v: null, ligne: 0, f: null, ref: null, clients: null, codes: null, msg: '' };
   const ficheApi = async (method, url, body) => {
     const r = await fetch('/api' + url, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || 'Erreur du serveur (' + r.status + ')'); return d;
   };
-  const ficheBar = document.createElement('div');
-  ficheBar.className = 'fiche-bar'; ficheBar.hidden = true;
-  ficheBar.style.cssText = 'position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:40;display:flex;gap:8px;align-items:center;background:#fff;border:1px solid #d9cfc4;border-radius:12px;padding:6px 8px 6px 14px;box-shadow:0 4px 18px rgba(0,0,0,.12);font:13px/1.3 inherit;max-width:94%';
-  app.appendChild(ficheBar);
-  const ficheDessiner = () => {
-    const v = FICHE.v; if (!v) { ficheBar.hidden = true; return; }
-    const br = v.statut === 'brouillon';
-    ficheBar.hidden = false;
-    ficheBar.innerHTML = `<span>Fiche <b>${esc(v.reference)}</b> · v${v.numero} · ${br ? 'brouillon' : '<b>' + esc(v.statut) + '</b> (lecture seule)'}</span>
-      ${br ? `<button class="btn" data-fiche="enr" style="padding:6px 10px">Enregistrer dans la fiche</button><button class="btn ghost" data-fiche="prop" style="padding:6px 10px">Proposer au commercial</button>` : ''}
-      <button class="btn ghost" data-fiche="quit" style="padding:6px 10px" title="Quitter le mode fiche">✕</button>`;
-  };
+  const versErp = (msg) => { try { window.parent.postMessage({ erp: true, ...msg }, location.origin); } catch (_) { /* */ } };
+  const STATUT_F = { brouillon: 'Brouillon', proposee: 'Proposée au commercial', validee: 'Validée', en_production: 'En production', archivee: 'Archivée' };
+  const ficheModifiable = () => !FICHE.v || FICHE.v.statut === 'brouillon';
+  function dessinerEtapes() {
+    if (!ERPF) return;
+    const cur = STEP[S.tab] || 0, v = FICHE.v;
+    const fait = { 1: !!v || cur > 1, 2: engine.layers.length > 0, 3: !!S.markSeen || (!!v && engine.layers.length > 0), 4: !!v && v.statut !== 'brouillon' };
+    const ol = $('[data-fsteps]'); if (ol) ol.innerHTML = ETAPES.map(([n, k, l]) => `<li><button data-tab="${k}" class="${cur === n ? 'on' : ''} ${fait[n] ? 'fait' : ''}"><i>${fait[n] && cur !== n ? '✓' : n}</i><span>${l}</span></button></li>`).join('');
+    const st = $('[data-fstate]');
+    if (st) st.innerHTML = v ? `<b>Fiche ${esc(v.reference)} · v${v.numero}</b><small class="st-${esc(v.statut)}">${esc(STATUT_F[v.statut] || v.statut)}${v.client_nom ? ' · ' + esc(v.client_nom) : ' · Basique'}</small>` : '<b>Nouvelle fiche</b><small>pas encore enregistrée</small>';
+  }
+  async function ficheCharger(vid) {
+    const v = await ficheApi('GET', '/fiches/versions/' + vid);
+    FICHE.v = v; FICHE.ligne = v.version_ligne; FICHE.f = await ficheApi('GET', '/fiches/' + v.fiche_id).catch(() => null);
+    return v;
+  }
   async function ficheOuvrir(vid) {
     if (!vid || (FICHE.v && FICHE.v.id === vid)) return;
     busy(true, 'Ouverture de la fiche…');
     try {
-      const v = await ficheApi('GET', '/fiches/versions/' + vid);
-      FICHE.v = v; FICHE.ligne = v.version_ligne;
+      const v = await ficheCharger(vid);
       if (v.config_studio && v.config_studio.layers) await engine.load(v.config_studio);
-      S.project = { id: 'fiche-' + v.fiche_id, name: v.reference }; setNameInputs(v.reference);
-      ficheDessiner(); setTab('garment'); toast(`Fiche ${v.reference} v${v.numero} ouverte.`);
+      S.project = { id: 'fiche-' + v.fiche_id, name: v.reference }; S.markSeen = true;
+      setTab(v.statut === 'brouillon' ? 'garment' : 'order'); toast(`Fiche ${v.reference} v${v.numero} ouverte.`);
     } catch (er) { toast(er.message, true); }
-    busy(false);
+    busy(false); dessinerEtapes();
   }
+  const sexeDe = (id) => { const a = ARTICLES[id] || {}; return a.gender === 'h' ? 'H' : a.gender === 'f' ? 'F' : 'U'; };
+  function codeDe(id, codes) {
+    const a = ARTICLES[id] || {}; const t = `${a.familyLabel || ''} ${a.family || ''} ${a.name || ''}`.toLowerCase();
+    const R = [[/polo/, 'P'], [/t-?shirt|tee/, 'TS'], [/capuche|hoodie/, 'SC'], [/sweat/, 'S'], [/veste.*cuisine|chef/, 'V'], [/chemise/, 'CH'], [/blouse/, 'BL'], [/tablier|apron/, 'TAB'], [/pantalon/, 'PANT'], [/bermuda/, 'BER'], [/short/, 'SH'], [/jupe/, 'J'], [/bonnet|toque|calot|coiffe/, 'B'], [/gilet|veste|blouson/, 'BLO'], [/crop/, 'CROP'], [/tunique/, 'TNC']];
+    for (const [re, c] of R) if (re.test(t) && codes.some((x) => x.code === c)) return c;
+    return '';
+  }
+  // produit au format de la fiche technique DIGITAL-TEX (même PDF que l'atelier), SANS prix ni quantités
+  async function ficheProduit() {
+    const A = shopArt() || { sizes: [], name: (ARTICLES[engine.garmentId] || {}).name };
+    const keep = engine.color, sel = engine.selected, camP = engine.camera.position.clone(), camT = engine.controls.target.clone(), keepSide = engine.side;
+    engine.select(null);
+    const views = {};
+    try {
+      views.front = await viewShot('front', 800);
+      if (engine.g.printAreas.back) views.back = await viewShot('back', 800);
+      for (const sd of ['left', 'right'].filter((x) => facesUsed().includes(x))) views[sd] = await viewShot(sd, 600);
+    } finally { engine.camera.position.copy(camP); engine.controls.target.copy(camT); engine.controls.update(); if (keepSide !== engine.side) engine.setSide(keepSide); }
+    const art = {}, marksF = {};
+    for (const sd of facesUsed()) {
+      try { const a = await artPreview(sd); if (a) art[sd] = a; } catch (_) { /* facultatif */ }
+      const m = markOf(sd); let stitches = null;
+      if (m === 'embroidery') { try { const d = engine.digitizeSide(sd); stitches = Math.max(100, Math.round(d.stitches / 100) * 100); if (art[sd]) art[sd].img = stitchPreview(d, 700).toDataURL('image/png'); } catch (_) { /* */ } }
+      marksF[sd] = { mode: m, stitches };
+    }
+    if (sel && engine.layers.some((l) => l.id === sel)) engine.select(sel);
+    const v = FICHE.v || {}, e = catE(engine.garmentId) || {};
+    const tailles = (FICHE.f && FICHE.f.taillant && FICHE.f.taillant.length ? FICHE.f.taillant : A.sizes || []).map(String);
+    return {
+      article: v.reference || engine.garmentId, garment: A.name, name: (FICHE.f && FICHE.f.designation) || A.name, fit: fitLabel(), collection: collectionLabel(),
+      sizes: tailles, comment: '', staff: S.order.staff || '', tissu: e.tissu || '', compo: e.compo || '',
+      marks: marksF, art, spec: sheetSpec(), trims: trimSummary(), sideNames: (ARTICLES[engine.garmentId] || {}).sideNames || 'manches',
+      colors: [{ name: colorName(keep), hex: keep, q: {}, views }],
+    };
+  }
+  async function fichePdf() {
+    busy(true, 'Préparation de la fiche technique…');
+    try {
+      const P = await ficheProduit();
+      const tpl = await (await fetch((cfg.atelier && cfg.atelier.template) || 'fiche-technique-modele.pdf')).arrayBuffer();
+      const v = FICHE.v || {};
+      const order = { number: v.reference ? `${v.reference} v${v.numero}` : 'BROUILLON', client: v.client_nom || 'Basique', clientPO: '', date: isoToFr(isoToday()), delivery: '', printBox: S.printBox || 'flex', service: '' };
+      return await buildSheetsPDF(tpl, order, [P], (m) => busy(true, m));
+    } finally { busy(false); }
+  }
+  const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   async function ficheEnregistrer(silent) {
-    const v = FICHE.v; if (!v || v.statut !== 'brouillon') return false;
-    busy(true, 'Enregistrement dans la fiche…');
+    const v = FICHE.v; if (!v) return false;
+    if (v.statut !== 'brouillon') { toast('Cette version est figée : créez une nouvelle version pour la modifier.', true); return false; }
+    busy(true, 'Enregistrement de la fiche…');
     try {
       const r = await ficheApi('PUT', '/fiches/versions/' + v.id, { version_ligne: FICHE.ligne, config_studio: engine.serialize(), vignette: await engine.thumbnail() });
-      const nv = (r.versions || []).find((x) => x.id === v.id); FICHE.ligne = nv ? nv.version_ligne : FICHE.ligne + 1;
-      if (!silent) toast('Composition enregistrée dans la fiche ' + v.reference + '.');
-      try { window.parent.postMessage({ erp: true, type: 'fiche-enregistree', fiche_id: v.fiche_id }, location.origin); } catch (_) { /* */ }
+      const nv = (r.versions || []).find((x) => x.id === v.id); FICHE.ligne = nv ? nv.version_ligne : FICHE.ligne + 1; FICHE.f = r;
+      if (!silent) toast(`Fiche ${v.reference} enregistrée.`);
+      versErp({ type: 'fiche-enregistree', fiche_id: v.fiche_id });
       return true;
     } catch (er) { toast(er.message, true); return false; } finally { busy(false); }
   }
-  ficheBar.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-fiche]'); if (!b) return;
-    if (b.dataset.fiche === 'enr') return ficheEnregistrer(false);
-    if (b.dataset.fiche === 'prop') { if (await ficheEnregistrer(true)) { try { window.parent.postMessage({ erp: true, type: 'fiche-proposer', fiche_id: FICHE.v.fiche_id, version_id: FICHE.v.id }, location.origin); } catch (_) { /* */ } } return; }
-    if (b.dataset.fiche === 'quit') { FICHE.v = null; ficheDessiner(); }
-  });
-  window.addEventListener('message', (e) => {
-    if (e.origin !== location.origin || !e.data || !e.data.erp) return;
-    if (e.data.type === 'fiche-proposee' && FICHE.v && FICHE.v.id === +e.data.version_id) { FICHE.v.statut = 'proposee'; ficheDessiner(); }
-  });
+  async function ficheReferentiel() {
+    if (!FICHE.clients) FICHE.clients = await ficheApi('GET', '/fiches/clients').catch(() => [{ id: '', nom: 'Basique', basique: true }]);
+    if (!FICHE.codes) FICHE.codes = (await ficheApi('GET', '/produits/codes-article').catch(() => [])).filter((c) => c.actif !== false);
+  }
+  function pFiche() {
+    const v = FICHE.v;
+    if (!FICHE.clients || !FICHE.codes) { ficheReferentiel().then(() => { if (S.tab === 'order') render(); }); return `<div class="sec"><h2><i class="stepn">4</i>Fiche technique</h2><p class="lead">Chargement…</p></div>`; }
+    const resume = `<div class="fiche-resume">${sil(engine.garmentId)}<div><b>${esc((ARTICLES[engine.garmentId] || {}).name || '')}</b><em>${esc(colorName(engine.color))} · ${facesUsed().length ? facesUsed().map((sd) => `${SIDE_FR[sd]} : ${markOf(sd) === 'embroidery' ? 'broderie' : 'impression'}`).join(' · ') : 'sans marquage'}</em></div></div>`;
+    const msg = FICHE.msg ? `<div class="okbox">${FICHE.msg}</div>` : '';
+    if (!v) {
+      const A = shopArt() || {}; const code = codeDe(engine.garmentId, FICHE.codes);
+      return `<div class="sec"><h2><i class="stepn">4</i>Fiche technique</h2>${resume}
+        <p class="lead">Dernière étape : la fiche reçoit sa <b>référence</b> (ex. P00126H, donnée par le serveur), puis vous la proposez au commercial.</p>
+        <div class="lbl">Client</div><div class="field"><select data-ff="client">${FICHE.clients.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}${c.basique ? ' (sans client)' : ''}</option>`).join('')}</select></div>
+        <div class="grid2f"><div><div class="lbl">Code article</div><div class="field"><select data-ff="code">${FICHE.codes.map((c) => `<option value="${esc(c.code)}" ${c.code === code ? 'selected' : ''}>${esc(c.code)} — ${esc(c.libelle)}</option>`).join('')}</select></div></div>
+          <div><div class="lbl">Sexe</div><div class="field"><select data-ff="sexe">${[['H', 'Homme'], ['F', 'Femme'], ['U', 'Unisexe'], ['E', 'Enfant (unisexe)'], ['B', 'Bébé']].map(([k, l]) => `<option value="${k}" ${k === sexeDe(engine.garmentId) ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
+        <div class="lbl">Tailles</div><div class="field"><input data-ff="taillant" value="${esc((A.sizes || []).join(' '))}" placeholder="S M L XL XXL"></div>
+        <div class="lbl">Désignation</div><div class="field"><input data-ff="designation" maxlength="160" value="${esc(A.name || (ARTICLES[engine.garmentId] || {}).name || '')}"></div>
+        <button class="btn full big next" data-a="fcreer">${ico('save')}Créer la fiche et l’enregistrer</button>
+        <p class="note">Ensuite : aperçu PDF puis « Proposer au commercial ». Aucun prix sur la fiche : le commercial les saisit à la validation.</p><div style="height:14px"></div></div>`;
+    }
+    if (v.statut === 'brouillon') {
+      return `<div class="sec"><h2><i class="stepn">4</i>Fiche technique</h2>${msg}${resume}
+        <div class="fiche-carte"><b>${esc(v.reference)}</b> · version ${v.numero} · <span class="st-brouillon">Brouillon</span><br><small>${esc(v.client_nom || 'Basique (sans client)')}</small></div>
+        <ol class="fiche-suite">
+          <li><button class="btn full" data-a="fenr">${ico('save')}Enregistrer la composition</button><small>À faire après chaque changement (couleurs, logos, marquage).</small></li>
+          <li><button class="btn ghost full" data-a="fapercu">${ico('doc')}Voir la fiche technique (PDF)</button><small>Même fiche que celle envoyée au commercial, sans prix.</small></li>
+          <li>${v.client_id ? '' : `<div class="lbl" style="margin-top:0">Client de la commande <span>obligatoire pour une fiche Basique</span></div><div class="field"><select data-ff="clientcmd"><option value="">— Choisir le client —</option>${FICHE.clients.filter((c) => !c.basique).map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select></div>`}
+            <button class="btn full big next" data-a="fproposer">Proposer au commercial${ico('arrow')}</button><small>La version est figée et une « commande à compléter » (sans n° ni prix) est créée pour le commercial.</small></li>
+        </ol><div style="height:14px"></div></div>`;
+    }
+    return `<div class="sec"><h2><i class="stepn">4</i>Fiche technique</h2>${msg}${resume}
+      <div class="fiche-carte"><b>${esc(v.reference)}</b> · version ${v.numero} · <span class="st-${esc(v.statut)}">${esc(STATUT_F[v.statut] || v.statut)}</span><br><small>${esc(v.client_nom || 'Basique (sans client)')}${v.commande_numero ? ' · ' + esc(v.commande_numero) : ''}</small></div>
+      <p class="lead">Cette version est <b>figée</b> : elle ne se modifie plus. ${v.statut === 'proposee' ? 'Le commercial la valide dans « Commandes à compléter ».' : ''}</p>
+      ${v.statut === 'proposee' ? `<button class="btn ghost full" data-a="facompleter">Voir « Commandes à compléter »</button>` : ''}
+      <button class="btn ghost full" data-a="fapercu" style="margin-top:8px">${ico('doc')}Voir la fiche technique (PDF)</button>
+      <div class="lbl">Modifier cette fiche</div><div class="field"><input data-ff="motif" maxlength="300" placeholder="Motif (ex. : logo client changé)"></div>
+      <button class="btn full" data-a="fversion">${ico('plus')}Créer la version ${(FICHE.f && FICHE.f.version_courante ? FICHE.f.version_courante : v.numero) + 1}</button>
+      <div style="height:14px"></div></div>`;
+  }
+  const ffv = (k) => { const e = $(`[data-ff="${k}"]`); return e ? e.value.trim() : ''; };
+  async function ficheAction(a) {
+    if (a === 'fcreer') {
+      busy(true, 'Création de la fiche…');
+      try {
+        const r = await ficheApi('POST', '/fiches', { code_article: ffv('code'), sexe: ffv('sexe'), taillant: ffv('taillant').split(/[\s,;]+/).filter(Boolean), client_id: ffv('client') || undefined,
+          designation: ffv('designation'), config_studio: engine.serialize(), vignette: await engine.thumbnail() });
+        const vv = (r.versions || []).find((x) => x.statut === 'brouillon') || r.versions[0];
+        await ficheCharger(vv.id); S.project = { id: 'fiche-' + r.id, name: r.reference };
+        FICHE.msg = `Fiche <b>${esc(r.reference)}</b> créée et enregistrée.`; versErp({ type: 'fiche-enregistree', fiche_id: r.id });
+      } catch (er) { toast(er.message, true); }
+      busy(false); render(); dessinerEtapes(); return;
+    }
+    if (a === 'fenr') { if (await ficheEnregistrer(false)) { FICHE.msg = 'Composition enregistrée.'; render(); } return; }
+    if (a === 'fapercu') { try { const bytes = await fichePdf(); const nom = `Fiche ${(FICHE.v && FICHE.v.reference) || 'brouillon'}`; if (DESK && DESK.docs) await DESK.docs.save('fiches', nom, bytes); else await atSave(bytes, nom + '.pdf', 'application/pdf'); } catch (er) { toast('PDF impossible : ' + er.message, true); } return; }
+    if (a === 'fproposer') {
+      const v = FICHE.v; if (!v) return;
+      const cl = ffv('clientcmd');
+      if (!v.client_id && !cl) { toast('Choisissez le client de la commande (« Basique » n’est pas un client).', true); return; }
+      if (!confirm(`Proposer la fiche ${v.reference} v${v.numero} au commercial ?\n\nElle sera figée (une modification créera la version suivante) et une commande « à compléter », sans n° ni prix, sera créée.`)) return;
+      if (!(await ficheEnregistrer(true))) return;
+      let pdf = null; try { pdf = b64(new Uint8Array(await fichePdf())); } catch (_) { /* le serveur génère une page de garde */ }
+      busy(true, 'Proposition au commercial…');
+      try {
+        const r = await ficheApi('POST', `/fiches/versions/${v.id}/proposer`, { ...(cl ? { client_id: cl } : {}), ...(pdf ? { pdf_base64: pdf } : {}) });
+        await ficheCharger(v.id);
+        FICHE.msg = `Fiche proposée. Commande à compléter n° <b>${r.brouillon_id}</b> créée pour le commercial.`;
+        versErp({ type: 'fiche-proposee-studio', fiche_id: v.fiche_id, brouillon_id: r.brouillon_id });
+      } catch (er) { toast(er.message, true); }
+      busy(false); render(); dessinerEtapes(); return;
+    }
+    if (a === 'fversion') {
+      const motif = ffv('motif'); if (motif.length < 3) { toast('Indiquez le motif de la modification (3 caractères au moins).', true); return; }
+      busy(true, 'Nouvelle version…');
+      try { const r = await ficheApi('POST', `/fiches/${FICHE.v.fiche_id}/versions`, { depuis: FICHE.v.id, motif }); await ficheCharger(r.nouvelle_version_id); FICHE.msg = `Version ${FICHE.v.numero} créée : vous pouvez modifier la composition.`; setTab('garment'); }
+      catch (er) { toast(er.message, true); }
+      busy(false); dessinerEtapes(); return;
+    }
+    if (a === 'facompleter') { versErp({ type: 'aller', hash: '#commercial/a_completer' }); return; }
+    if (a === 'biblio') { versErp({ type: 'aller', hash: '#infographie/fiches' }); return; }
+    if (a === 'newfiche') {
+      if ((engine.layers.length || FICHE.v) && !confirm('Commencer une nouvelle fiche ? La composition affichée sera fermée (ce qui est enregistré dans la fiche est conservé).')) return;
+      FICHE.v = null; FICHE.f = null; FICHE.msg = ''; await newProduct(); dessinerEtapes(); return;
+    }
+    if (a === 'moremenu') {
+      modal(`<h3 style="margin:0 0 12px">Autres outils</h3><div class="col">
+        <button class="btn ghost big" data-a="mcatalogue">${ico('layers')}Catalogue et modèles 3D</button>
+        <button class="btn ghost big" data-tab="export" data-close>${ico('export')}Exporter (images, fichiers 300 dpi)</button>
+        <button class="btn ghost big" data-tab="projects" data-close>${ico('folder')}Brouillons sur ce poste (Projets)</button>
+        <button class="btn ghost big" data-a="mgestion">${ico('doc')}Gestion commerciale</button></div>
+        <p class="note">La procédure normale reste : 1 Produit → 2 Logo et texte → 3 Marquage → 4 Fiche technique.</p>`);
+      return;
+    }
+    if (a === 'mcatalogue') { $('.modal').classList.remove('show'); versErp({ type: 'aller', hash: '#infographie/catalogue' }); return; }
+    if (a === 'mgestion') { $('.modal').classList.remove('show'); versErp({ type: 'aller', hash: '#commercial/commandes' }); }
+  }
+  if (ERPF) {
+    app.classList.add('erpf');
+    app.addEventListener('click', (e) => { const t = e.target.closest('[data-a]'); if (t && /^(f[a-z]+|biblio|newfiche|moremenu|mcatalogue|mgestion)$/.test(t.dataset.a)) { e.stopPropagation(); ficheAction(t.dataset.a); } }, true);
+    engine.on('layer', () => dessinerEtapes());
+    dessinerEtapes();
+  }
   FICHE_OUVRIR = ficheOuvrir;
   FICHE_PRET();
   return { engine, setTab, cfg, makeZip };

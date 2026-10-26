@@ -41,6 +41,7 @@
       isPro: true, watermark: false, wmView: false,
       aiEnabled: false, shopEnabled: true, homeUrl: '',
       pdfjsBase: 'vendor/',
+      erpFiche: true, // ERP 0.15.1 : procédure unique en 4 étapes → fiche technique (plus de panier / commande dans le studio)
       atelier: { template: 'fiche-technique-modele.pdf', printBox: (cfg.atelier && cfg.atelier.printBox) || local.printBox || 'flex', service: (cfg.atelier && cfg.atelier.service) || '' },
     });
     await window.PatronStudio.mount(document.getElementById('ps'), cfg);
