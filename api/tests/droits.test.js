@@ -36,11 +36,11 @@ test.after(async () => { await app.close(); await pool.end(); });
 
 const mesDroits = async (k) => (await appel('GET', '/api/droits/moi', { jeton: J[k].jeton })).json();
 
-test('catalogue : 11 modules, 61 fonctions, matrice en base = matrice du code', async () => {
+test('catalogue : 13 modules, 64 fonctions, matrice en base = matrice du code', async () => {
   const cat = (await appel('GET', '/api/droits/catalogue', { jeton: J.admin.jeton })).json();
-  assert.equal(cat.modules.length, 11);
-  assert.deepEqual(cat.modules.map((m) => m.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-  assert.equal(cat.modules.flatMap((m) => m.fonctions).length, 61);
+  assert.equal(cat.modules.length, 13);
+  assert.deepEqual(cat.modules.map((m) => m.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.equal(cat.modules.flatMap((m) => m.fonctions).length, 64);
   assert.equal(cat.actions.length, 7);
   for (const role of Object.keys(C.MATRICE)) {
     const id = (await pool.query('select id from noyau.roles where code = $1', [role])).rows[0].id;
@@ -55,13 +55,14 @@ test('catalogue : 11 modules, 61 fonctions, matrice en base = matrice du code', 
 
 test('matrice CDC § 5.2 : modules visibles par rôle', async () => {
   const mods = async (k) => (await mesDroits(k)).modules;
-  assert.equal((await mods('admin')).length, 11);
-  assert.equal((await mods('direction')).length, 11);
+  assert.equal((await mods('admin')).length, 13);
+  assert.equal((await mods('direction')).length, 13);
   assert.ok((await mods('compta')).includes('compta_generale'));
   assert.ok(!(await mods('commercial')).includes('compta_generale'));
-  assert.deepEqual(await mods('rh'), ['paie', 'production', 'parametres']);
+  assert.deepEqual(await mods('rh'), ['paie', 'production', 'parametres', 'rh']);
   assert.ok(!(await mods('commercial')).includes('paie'));
-  assert.ok(!(await mods('commercial')).includes('parametres'));
+  assert.deepEqual((await mesDroits('commercial')).droits['parametres.saisons'].slice().sort(), ['creer', 'lire', 'modifier']);   // 0.20.0 : seule fonction Paramètres du commercial
+  assert.ok(!(await mods('commercial')).includes('paie'));
   assert.ok(!(await mods('infographie')).includes('compta_clients'));
   assert.ok(!(await mods('atelier')).includes('compta_clients'));
   assert.ok(!(await mods('magasin')).includes('paie'));
@@ -103,6 +104,11 @@ test('matrice CDC § 5.2 : actions clés', async () => {
   assert.equal(await p('infographie', 'commercial.commandes', 'valider'), false);
   assert.equal(await p('infographie', 'commercial.bl', 'creer'), false);
   assert.equal(await p('infographie', 'commercial.factures', 'creer'), false);
+  // 0.21.0 (migration 025) : produits finis en LECTURE seule pour l'infographiste ; le commercial et la comptabilité gèrent
+  assert.equal(await p('infographie', 'commercial.produits_finis', 'lire'), true);
+  for (const a of ['creer', 'modifier', 'supprimer', 'annuler']) assert.equal(await p('infographie', 'commercial.produits_finis', a), false, a);
+  for (const k of ['commercial', 'compta']) for (const a of ['creer', 'modifier']) assert.equal(await p(k, 'commercial.produits_finis', a), true, `${k} ${a}`);
+  assert.equal(await p('infographie', 'infographie.catalogue', 'modifier'), true);
   // Atelier : valide les 3 parties, sorties MP, entrées PF ; ne voit ni devis ni factures
   assert.equal(await p('atelier', 'production.etapes', 'valider'), true);
   assert.equal(await p('atelier', 'stock_mp.sorties', 'creer'), true);
@@ -255,4 +261,27 @@ test('audit des changements de droits', async () => {
   for (const x of ['role_cree', 'role_modifie', 'role_supprime', 'role_reinitialise']) assert.ok(actions.has(x), x);
   const modif = a.find((x) => x.action === 'role_modifie' && x.entite_id === String(J.roleChef));
   assert.ok(modif.avant && modif.apres);
+});
+
+test('migration 025 : infographiste en lecture sur les produits finis, libellé « Paramètres produit 3D », audit, rejouable', async () => {
+  const lib = (await pool.query(`select libelle from noyau.fonctions where code = 'infographie.catalogue'`)).rows[0].libelle;
+  assert.equal(lib, 'Paramètres produit 3D (modèles 3D, zones, couleurs, sections, tarifs)');
+  const acts = async () => (await pool.query(`select d.action from noyau.role_droits d join noyau.roles r on r.id = d.role_id
+    where r.code = 'infographie' and d.fonction = 'commercial.produits_finis' order by 1`)).rows.map((x) => x.action);
+  assert.deepEqual(await acts(), ['lire']);
+  // rejouer la migration sur une base « 0.20.0 » (droits remis) : retire de nouveau, une ligne d'audit par passage utile, rien d'autre
+  const avantAutres = (await pool.query(`select count(*)::int n from noyau.role_droits`)).rows[0].n;
+  await pool.query(`insert into noyau.role_droits (role_id, fonction, action) select id, 'commercial.produits_finis', a from noyau.roles, unnest(array['creer','modifier']) a where code = 'infographie'`);
+  const sql = require('fs').readFileSync(require('path').join(__dirname, '..', 'migrations', '025_parametres_produit_3d.sql'), 'utf8');
+  await pool.query(sql); await pool.query(sql);
+  assert.deepEqual(await acts(), ['lire']);
+  assert.equal((await pool.query(`select count(*)::int n from noyau.role_droits`)).rows[0].n, avantAutres);
+  assert.equal((await pool.query(`select count(*)::int n from noyau.audit where action = 'migration' and entite_id = '025'`)).rows[0].n, 1);
+  const a = (await pool.query(`select details from noyau.audit where action = 'role_droits_modifies' and details->>'origine' = 'migration 025' order by id desc limit 1`)).rows[0];
+  assert.deepEqual(a.details.retires, ['commercial.produits_finis:creer', 'commercial.produits_finis:modifier']);
+  // côté routes : 403 pour l'infographiste sur la création / modification, lecture OK
+  D._viderCache();
+  assert.equal((await appel('POST', '/api/produits', { jeton: J.infographie.jeton, body: { code_article: 'P', sexe: 'H' } })).statusCode, 403);
+  assert.equal((await appel('PUT', '/api/produits/1', { jeton: J.infographie.jeton, body: { version: 1 } })).statusCode, 403);
+  assert.equal((await appel('GET', '/api/produits', { jeton: J.infographie.jeton })).statusCode, 200);
 });

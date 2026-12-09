@@ -13,7 +13,7 @@
     try { r = await fetch(API + url, opt); } catch (_) { throw new Error('Serveur injoignable : vérifiez la connexion Internet.'); }
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) post('session-expiree');
-    if (!r.ok) throw new Error(d.message || 'Erreur du serveur (' + r.status + ')');
+    if (!r.ok) { const e = new Error(d.message || 'Erreur du serveur (' + r.status + ')'); e.code = d.erreur; e.statut = r.status; e.donnees = d; throw e; }
     return d;
   }
   const u8 = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
@@ -101,7 +101,7 @@
       return { path: name };
     },
     catalogue: {
-      get: async () => { const r = await api('GET', '/infographie/catalogue'); CAT_VERSION = r.version; return { catalogue: r.catalogue, custom: true, dir: 'serveur app.vethypro.com', prix_visibles: r.prix_visibles }; },
+      get: async () => { const r = await api('GET', '/infographie/catalogue'); CAT_VERSION = r.version; return { catalogue: r.catalogue, custom: true, dir: 'serveur app.vethypro.com', prix_visibles: r.prix_visibles, prix_produits: !!r.prix_produits }; },
       factory: () => api('GET', '/infographie/catalogue-usine'),
       save: async (c) => { const r = await api('PUT', '/infographie/catalogue', { catalogue: c, version: CAT_VERSION }); CAT_VERSION = r.version; post('catalogue-enregistre'); return { ok: true }; },
       reset: async () => { const f = await api('GET', '/infographie/catalogue-usine'); const r = await api('PUT', '/infographie/catalogue', { catalogue: f, version: CAT_VERSION }); CAT_VERSION = r.version; return { ok: true }; },
@@ -126,7 +126,7 @@
     db: {
       get: async () => (DB || (await charger())),
       put: async (col, rec) => { const r = await api('PUT', '/commercial/' + col, rec); await charger(); post('donnees-modifiees'); return r; },
-      del: async (col, id) => { await api('DELETE', '/commercial/' + col + '/' + encodeURIComponent(id)); await charger(); return true; },
+      del: async (col, id) => { const r = await api('DELETE', '/commercial/' + col + '/' + encodeURIComponent(id)); await charger(); return r || true; },
       // numéro officiel attribué par le serveur : renvoie le rang N (le studio formate PREFIXE-AAAA-NNNN)
       next: async (kind, year) => {
         if (!KIND_OK.includes(kind)) throw new Error('Type de numéro inconnu');
@@ -145,6 +145,15 @@
       open: async () => ({ ok: false }),
       folder: async () => { alert('Dans l’ERP web, les PDF s’ouvrent dans un nouvel onglet ou se téléchargent dans votre dossier Téléchargements.'); return true; },
     },
+    // ERP 0.21.0 : Paramètres produit 3D — liaison modèle 3D ↔ références (produits finis existants, jamais de prix)
+    modeles3d: {
+      references: (id) => api('GET', '/modeles-3d/' + encodeURIComponent(id) + '/references'),
+      disponibles: (q) => api('GET', '/modeles-3d/references-disponibles' + (q ? '?q=' + encodeURIComponent(q) : '')),
+      relier: (id, produit_id) => api('POST', '/modeles-3d/' + encodeURIComponent(id) + '/references', { produit_id: +produit_id }),
+      delier: (id, produit_id) => api('DELETE', '/modeles-3d/' + encodeURIComponent(id) + '/references/' + encodeURIComponent(produit_id)),
+      utilisations: (id) => api('GET', '/modeles-3d/' + encodeURIComponent(id) + '/utilisations'),
+    },
+    retourStudio: () => post('aller', { hash: '#infographie/studio' }),
     // ERP 0.7.0 : articles et prestations hors Studio (sans prix pour les comptes sans le droit « prix »)
     articles: () => api('GET', '/commercial/articles'),
     // 0.10.1 : produits finis (saisie par référence), banques émettrices, fichiers

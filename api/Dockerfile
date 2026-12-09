@@ -6,6 +6,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY server.js ./
 COPY lib ./lib
 COPY migrations ./migrations
+COPY migrations-studio ./migrations-studio
 COPY scripts ./scripts
 COPY assets ./assets
 USER node

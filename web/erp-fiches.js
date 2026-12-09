@@ -77,78 +77,62 @@ const boutonsPdf = (url, nom = 'PDF') => `<a class="btn ghost sm" href="${esc(ur
 
 /* ================================================================ Bibliothèque des fiches (Infographie) */
 ECRANS.bibliotheque = async (m) => {
-  const [L, clients] = await Promise.all([api('GET', '/api/fiches'), api('GET', '/api/fiches/clients')]);
+  const [L, LA, clients] = await Promise.all([api('GET', '/api/fiches'), api('GET', '/api/fiches?archivees=true'), api('GET', '/api/fiches/clients')]);
   const cree = peut('infographie.fiches', 'creer');
-  m.innerHTML = entete('Bibliothèque des fiches', 'Une fiche par produit fini : la <b>référence</b> (ex. P00126H) est le nom du produit et du fichier patronage <span class="mono">.MDL</span>. Les versions ne s’écrasent jamais : une version proposée ou validée est figée, la modifier crée la version suivante.',
+  m.innerHTML = entete('Bibliothèque des fiches', 'Une fiche par <b>client × produit</b>, créée quand le produit est ajouté à une commande dans le Studio 3D et réutilisée aux réassorts. Les versions ne s’écrasent jamais : une version envoyée au client ou validée est figée, la modifier crée la version suivante. Les quantités se saisissent dans la commande.',
     `<div class="row-f">${rechercheHtml('Référence, désignation, client…')}
-      <div class="champ" style="margin:0"><select id="f-client" aria-label="Client"><option value="">Tous les clients</option>${clients.map((c) => `<option value="${c.basique ? 'basique' : esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select></div>
+      <div class="champ" style="margin:0"><select id="f-client" aria-label="Client"><option value="">Tous les clients</option><option value="a_regulariser">À régulariser (sans client)</option>${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select></div>
+      <label class="chk-l" style="margin:0"><input type="checkbox" id="f-arch"> Fiches archivées</label>
       <div class="champ" style="margin:0"><select id="f-statut" aria-label="Statut"><option value="">Tous statuts</option>${Object.entries(STATUT_V).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></div>
       ${peut('infographie.fiches') ? '<button class="btn ghost" data-b="pdf">Ouvrir un PDF…</button>' : ''}
-      ${cree ? '<button class="btn cta" data-b="nouvelle">+ Nouvelle fiche</button>' : ''}</div>`) +
+      ${cree ? '<a class="btn cta" href="#infographie/commandes_clients">+ Nouvelle commande client</a>' : ''}</div>`) +
     `<div class="grille-fiches" id="liste"></div>`;
   const dess = () => {
     const q = $('#recherche').value.trim().toLowerCase(), cl = $('#f-client').value, st = $('#f-statut').value;
-    const l = L.filter((f) => (!cl || (cl === 'basique' ? !f.client_id : f.client_id === cl)) && (!st || f.statut === st)
+    const base = $('#f-arch').checked ? LA : L;
+    const l = base.filter((f) => (!cl || (cl === 'a_regulariser' ? !f.client_id : f.client_id === cl)) && (!st || f.statut === st)
       && (!q || JSON.stringify([f.reference, f.designation, f.client_libelle, f.article]).toLowerCase().includes(q)));
     $('#liste').innerHTML = l.length ? l.map((f) => `<button class="carte-fiche" data-id="${f.id}">
         <span class="vign">${f.vignette ? `<img src="${esc(f.vignette)}" alt="">` : '<span class="mute small">sans vignette</span>'}</span>
         <b class="mono">${esc(f.reference)}</b><span>${esc(f.designation || f.article || '')}</span>
-        <span class="small mute">${esc(f.client_libelle)} · ${esc(SEXE_L[f.sexe] || '')}</span>
-        <span class="small">v${f.numero || f.version_courante} ${badgeFiche(f.statut)}${f.source_fiche_id ? ' <span class="badge anc">copie</span>' : ''}</span></button>`).join('')
-      : `<div class="vide" style="grid-column:1/-1">${L.length ? 'Aucune fiche pour ce filtre.' : 'Aucune fiche technique. Créez la première avec « + Nouvelle fiche ».'}</div>`;
+        <span class="small mute">${esc(f.client_libelle)}${f.a_regulariser ? ' <span class="badge fut">à régulariser</span>' : ''} · ${esc(SEXE_L[f.sexe] || '')}</span>
+        <span class="small">v${f.numero || f.version_courante} ${badgeFiche(f.statut)}${f.catalogue_id ? ' <span class="badge anc" title="Produit du catalogue 3D">3D</span>' : ''}${f.source_fiche_id ? ' <span class="badge anc">copie</span>' : ''}${f.archive_le ? ' <span class="badge anc">archivée</span>' : ''}</span></button>`).join('')
+      : `<div class="vide" style="grid-column:1/-1">${base.length ? 'Aucune fiche pour ce filtre.' : 'Aucune fiche technique. Créez la première avec « + Nouvelle fiche ».'}</div>`;
   };
-  $('#recherche').oninput = dess; $('#f-client').onchange = dess; $('#f-statut').onchange = dess; dess();
+  $('#recherche').oninput = dess; $('#f-client').onchange = dess; $('#f-statut').onchange = dess; $('#f-arch').onchange = dess; dess();
   m.onclick = async (e) => {
     const b = e.target.closest('[data-b]');
-    if (b?.dataset.b === 'nouvelle') return nouvelleFiche(clients);
+    if (b?.dataset.b === 'nouvelle') {
+      location.hash = '#infographie/studio';
+      setTimeout(() => versCadres({ type: 'nouvelle-fiche' }), 300);
+      return;
+    }
     if (b?.dataset.b === 'pdf') return ouvrirPdfFiche();
     const c = e.target.closest('.carte-fiche'); if (c) ouvrirFiche(+c.dataset.id);
   };
 };
 
-async function nouvelleFiche(clients) {
-  const codes = await api('GET', '/api/produits/codes-article').catch(() => []);
-  const produits = await api('GET', '/api/produits').catch(() => []);
-  grandeFenetre(`<h3>Nouvelle fiche technique</h3><div class="msg err" hidden role="alert"></div>
-    <div class="champ"><label><input type="radio" name="mode" value="nouveau" checked> Nouveau produit (référence attribuée par le serveur)</label>
-      <label><input type="radio" name="mode" value="existant"> Produit fini existant</label></div>
-    <div id="nf-nouveau" class="grille2">
-      <div class="champ"><label for="nf-code">Code article *</label><select id="nf-code" name="code">${codes.filter((c) => c.actif).map((c) => `<option value="${esc(c.code)}">${esc(c.code)} — ${esc(c.libelle)}</option>`).join('')}</select></div>
-      <div class="champ"><label for="nf-sexe">Sexe *</label><select id="nf-sexe" name="sexe">${Object.entries(SEXE_L).map(([k, v]) => `<option value="${k}" ${k === 'H' ? 'selected' : ''}>${k} — ${v}</option>`).join('')}</select></div>
-      <div class="champ" style="grid-column:1/-1"><label for="nf-t">Taillant (tailles séparées par des espaces)</label><input id="nf-t" name="taillant" placeholder="S M L XL XXL"></div>
-    </div>
-    <div id="nf-existant" class="champ" hidden><label for="nf-p">Produit fini</label><select id="nf-p" name="produit">${produits.map((p) => `<option value="${p.id}">${esc(p.reference)} — ${esc(p.client_nom || 'Basique')}</option>`).join('')}</select></div>
-    <div class="grille2">
-      <div class="champ"><label for="nf-c">Client</label><select id="nf-c" name="client">${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select>
-        <span class="aide">« Basique » = produit sans client (toujours en premier). Un produit avec client est spécifique.</span></div>
-      <div class="champ"><label for="nf-d">Désignation</label><input id="nf-d" name="designation" maxlength="160" placeholder="Polo piqué manches courtes"></div>
-    </div>
-    <p class="mute small">La composition 3D se fait ensuite dans le Studio 3D (bouton « Ouvrir en 3D »), puis « Proposer au commercial ».</p>
-    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Annuler</button><button class="btn" value="ok">Créer la fiche</button></div>`, async (f) => {
-    const existant = f.querySelector('[name=mode]:checked').value === 'existant';
-    const body = existant ? { produit_id: +f.produit.value, designation: f.designation.value.trim() }
-      : { code_article: f.code.value, sexe: f.sexe.value, taillant: f.taillant.value.split(/[\s,;]+/).filter(Boolean), client_id: f.client.value || undefined, designation: f.designation.value.trim() };
-    const r = await api('POST', '/api/fiches', body);
-    toast(`Fiche ${r.reference} créée (v1 brouillon).`); route(); setTimeout(() => ouvrirFiche(r.id), 200); return true;
-  });
-  const f = $('#fen-form');
-  f.querySelectorAll('[name=mode]').forEach((r) => r.onchange = () => { const ex = f.querySelector('[name=mode]:checked').value === 'existant'; $('#nf-nouveau').hidden = ex; $('#nf-existant').hidden = !ex; });
-}
-
 async function ouvrirFiche(id) {
   const f = await api('GET', '/api/fiches/' + id);
-  const clients = await api('GET', '/api/fiches/clients');
-  const mod = peut('infographie.fiches', 'modifier'), prop = peut('infographie.fiches', 'valider'), dup = peut('infographie.fiches', 'creer');
+
+  // 0.20.0 : anciennes fiches = HISTORIQUE EN LECTURE SEULE (les routes d'écriture répondent 410) — consultation, PDF, comparaison,
+  // et « Charger dans la commande » (la composition est reprise dans la commande ouverte du Studio 3D).
+  const mod = false, dup = false;
   const br = f.versions.find((v) => v.statut === 'brouillon');
   grandeFenetre(`<h3>Fiche ${esc(f.reference)} · ${esc(f.client_libelle)}</h3><div class="msg err" hidden role="alert"></div>
+    <div class="msg info">Historique (avant 0.20.0) en lecture seule. Les nouvelles fiches FC / FF sont rangées avec chaque commande dans la Gestion.</div>
     ${f.verrou ? `<div class="msg info">Modifiée par <b>${esc(f.verrou.par)}</b>${f.verrou.poste ? ' (' + esc(f.verrou.poste) + ')' : ''} : lecture seule jusqu’à ${new Date(f.verrou.jusqu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.</div>` : ''}
     <div class="grille2"><div><p><b>Produit / patronage :</b> <span class="mono">${esc(f.ref_produit)}</span> · <span class="mono">${esc(f.ref_produit)}.MDL</span></p>
       <p><b>Désignation :</b> ${esc(f.designation || f.article || '—')} · <b>Sexe :</b> ${esc(SEXE_L[f.sexe] || f.sexe)} · <b>Tailles :</b> ${esc((f.taillant || []).join(' ') || '—')}</p>
-      <p><b>État :</b> ${f.etat === 'specifique' ? 'Spécifique' : 'Basique'}${f.source_fiche_id ? ` · copie de la fiche n° ${f.source_fiche_id}` : ''}</p></div>
+      <p><b>Client :</b> ${f.client_id ? esc(f.client_nom) : '<span class="rouge">à régulariser — aucun client n’a été inventé</span>'}
+        ${!f.client_id && mod ? ' <button type="button" class="btn ghost sm" data-f="client">Rattacher au client…</button>' : ''}
+        ${f.source_fiche_id ? ` · copie de la fiche n° ${f.source_fiche_id}` : ''}</p>
+      ${f.archive_le ? `<p class="msg info">Fiche archivée le ${jour(f.archive_le)}${f.archive_motif ? ' — ' + esc(f.archive_motif) : ''}. Elle reste dans l’historique et garde tous ses liens.</p>` : ''}</div>
       <div class="actions" style="justify-content:flex-end;flex-wrap:wrap">
-        ${mod && !f.verrou ? `<button type="button" class="btn" data-f="3d" data-v="${(br || f.versions[0]).id}">Ouvrir en 3D</button>` : `<button type="button" class="btn ghost" data-f="3d" data-v="${f.versions[0].id}">Voir en 3D</button>`}
+        ${peut('infographie.fiches', 'creer') ? `<button type="button" class="btn ghost" data-f="3d" data-v="${f.versions[0].id}" title="Reprend la composition dans la commande ouverte du Studio 3D">Charger dans la commande du Studio</button>` : ''}}
         ${dup ? `<button type="button" class="btn ghost" data-f="dupliquer">Dupliquer pour un autre client</button>` : ''}
         ${f.versions.length > 1 ? `<button type="button" class="btn ghost" data-f="comparer">Comparer deux versions</button>` : ''}</div></div>
+    ${br ? quantitesHtml(f, br) : ''}
     <h4 style="margin:14px 0 6px">Versions</h4>
     <div class="frise">${f.versions.map((v) => `<div class="etape-v ${v.statut}">
       <span class="vign">${v.vignette ? `<img src="${esc(v.vignette)}" alt="">` : ''}</span>
@@ -157,45 +141,20 @@ async function ouvrirFiche(id) {
         ${v.valide_le ? `<div class="small vert">Validée par ${esc(v.valide_par_nom)} le ${jour(v.valide_le)}${v.commande_numero ? ' · ' + esc(v.commande_numero) : ''}</div>` : ''}</div>
       <div class="actions">
         ${v.pdf_valide_id ? boutonsPdf('/api/fichiers/' + v.pdf_valide_id, 'PDF validé') : v.pdf_id ? boutonsPdf('/api/fichiers/' + v.pdf_id, 'PDF') : ''}
-        ${v.statut === 'brouillon' && prop && !f.verrou ? `<button type="button" class="btn cta sm" data-f="proposer" data-v="${v.id}">Proposer au commercial</button>` : ''}
+        ${v.statut === 'brouillon' && v.brouillon_id ? `<a class="btn ghost sm" href="#infographie/commandes_clients">Commande n° ${v.brouillon_id}</a>` : ''}
         ${v.statut !== 'brouillon' && mod && !br ? `<button type="button" class="btn ghost sm" data-f="version" data-v="${v.id}">Nouvelle version</button>` : ''}</div></div>`).join('')}</div>
-    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button></div>`, async () => true);
+    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button>
+      </div>`, async () => true);
   const fen = $('#fen-form');
   fen.onclick = async (e) => {
     const b = e.target.closest('[data-f]'); if (!b) return;
     try {
       if (b.dataset.f === '3d') { $('#fen').close(); return ouvrirEn3D(f, +b.dataset.v); }
-      if (b.dataset.f === 'version') {
-        const motif = prompt('Motif de la modification (nouvelle version) :'); if (!motif || motif.trim().length < 3) return toast('Motif obligatoire (3 caractères au moins).', true);
-        await api('POST', `/api/fiches/${f.id}/versions`, { depuis: +b.dataset.v, motif: motif.trim() }); toast('Nouvelle version créée en brouillon.'); $('#fen').close(); return ouvrirFiche(f.id);
-      }
-      if (b.dataset.f === 'proposer') return proposer(f, +b.dataset.v, clients);
-      if (b.dataset.f === 'dupliquer') return dupliquer(f, clients);
       if (b.dataset.f === 'comparer') return comparer(f);
     } catch (x) { toast(x.message, true); }
   };
 }
 
-async function proposer(f, vid, clients, depuisStudio) {
-  let corps = {};
-  if (!f.client_id) {
-    const reels = clients.filter((c) => !c.basique);
-    const nom = prompt(`Fiche Basique : client de la commande ?\n${reels.slice(0, 30).map((c, i) => `${i + 1}. ${c.nom}`).join('\n')}\n\nTapez le numéro :`);
-    const c = reels[(+nom || 0) - 1]; if (!c) return toast('« Basique » n’est pas un client : choisissez le client de la commande.', true);
-    corps.client_id = c.id;
-  }
-  if (!confirm(`Proposer la version au commercial ?\n\nElle sera figée (plus de modification : une modification créera la version suivante), le PDF sera généré sans aucun prix, et une commande « à compléter » sera créée (sans numéro ni prix) pour le commercial.`)) return;
-  const r = await api('POST', `/api/fiches/versions/${vid}/proposer`, corps);
-  toast(`Version proposée. Commande à compléter n° ${r.brouillon_id} pour le commercial.`); if (depuisStudio) return r; $('#fen').close(); ouvrirFiche(f.id); return r;
-}
-async function dupliquer(f, clients) {
-  const reels = clients;
-  const nom = prompt(`Dupliquer ${f.reference} pour quel client ? (nouvelle référence, nouveau patronage)\n${reels.slice(0, 30).map((c, i) => `${i + 1}. ${c.nom}`).join('\n')}\n\nTapez le numéro :`);
-  const c = reels[(+nom || 0) - 1]; if (!c) return;
-  const v = f.versions.find((x) => x.statut === 'validee' || x.statut === 'en_production') || f.versions[0];
-  const r = await api('POST', `/api/fiches/${f.id}/dupliquer`, { depuis: v.id, client_id: c.id || undefined });
-  toast(`Fiche ${r.reference} créée pour ${r.client_libelle} (copie de ${f.reference} v${v.numero}).`); $('#fen').close(); route(); setTimeout(() => ouvrirFiche(r.id), 200);
-}
 async function comparer(f) {
   const a = f.versions[1], b = f.versions[0];
   const r = await api('GET', `/api/fiches/comparer/${a.id}/${b.id}`);
@@ -215,91 +174,40 @@ async function ouvrirPdfFiche() {
   };
   i.click();
 }
-// Ouvre le Studio 3D sur la version : le studio lit la composition et l'enregistre dans la version (brouillon)
+// Ouvre le Studio 3D : la composition de cette ancienne version est chargée dans la commande en cours (rien n'est écrit dans la fiche)
 function ouvrirEn3D(f, vid) {
   sessionStorage.setItem('erp.fiche3d', JSON.stringify({ fiche_id: f.id, version_id: vid, reference: f.reference }));
   location.hash = '#infographie/studio';
   setTimeout(() => { try { versCadres({ type: 'ouvrir-fiche', fiche_id: f.id, version_id: vid }); } catch (_) { /* */ } }, 1500);
 }
 
-// Studio 3D → ERP : « Proposer au commercial » depuis la barre de la fiche dans le studio
-addEventListener('message', async (e) => {
-  if (e.origin !== location.origin || !e.data || !e.data.erp || e.data.type !== 'fiche-proposer') return;
-  try {
-    const [f, clients] = await Promise.all([api('GET', '/api/fiches/' + e.data.fiche_id), api('GET', '/api/fiches/clients')]);
-    const r = await proposer(f, +e.data.version_id, clients, true);
-    if (r) versCadres({ type: 'fiche-proposee', fiche_id: f.id, version_id: +e.data.version_id });
-  } catch (x) { toast(x.message, true); }
+// Studio 3D → ERP : navigation demandée par le studio (Bibliothèque, Commandes à compléter, Catalogue, Gestion)
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data || !e.data.erp) return;
+  if (e.data.type === 'aller' && /^#[a-z_]+\/[a-z_]+$/.test(e.data.hash || '')) location.hash = e.data.hash;
+  if (e.data.type === 'fiche-proposee-studio') toast('Fiche proposée : commande disponible dans Commandes → À valider.');
+  if (e.data.type === 'commandes-a-valider') { location.hash = '#commercial/commandes'; } // 0.20.0 : filtre « À valider » dans la Gestion
 });
-
-/* ================================================================ Commandes à compléter (Commercial) */
-ECRANS.aCompleter = async (m) => {
-  const L = await api('GET', '/api/commandes-a-completer');
-  m.innerHTML = entete('Commandes à compléter', 'Proposées par l’Infographie (fiche technique validée avec le client), ou dupliquées d’une ancienne commande. <b>Sans numéro</b> tant qu’elles ne sont pas validées : complétez les quantités (couleurs × tailles) et les prix, puis « Valider » — le numéro CMD est attribué à ce moment-là et les OF sont lancés.',
-    `<div class="row-f">${rechercheHtml('Client, référence…')}</div>`) + '<div class="panneau" id="liste" style="overflow:auto"></div>';
-  const dess = () => {
-    const q = $('#recherche').value.trim().toLowerCase();
-    const l = L.filter((b) => !q || JSON.stringify([b.client_nom, b.lignes.map((x) => x.reference)]).toLowerCase().includes(q));
-    $('#liste').innerHTML = l.length ? `<table><thead><tr><th>N°</th><th>Créée</th><th>Origine</th><th>Client</th><th>Fiches</th><th>Par</th></tr></thead><tbody>
-      ${l.map((b) => `<tr class="cliquable" data-id="${b.id}"><td class="mono">#${b.id}</td><td>${jour(b.cree_le)}</td><td>${b.origine === 'duplication' ? 'Duplication' : 'Infographie'}</td>
-        <td><b>${esc(b.client_nom)}</b></td><td class="mono small">${b.lignes.map((x) => esc(x.reference) + ' v' + x.version).join(' · ')}</td><td class="small">${esc(b.cree_par_nom || '')}</td></tr>`).join('')}</tbody></table>`
-      : '<div class="vide">Aucune commande à compléter.</div>';
-  };
-  $('#recherche').oninput = dess; dess();
-  m.onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) completer(+tr.dataset.id); };
-};
-
-async function completer(id) {
-  const b = await api('GET', '/api/commandes-a-completer/' + id);
-  const prix = voit('prix'), ok = peut('commercial.commandes', 'valider') && prix;
-  const ligneHtml = (l, i) => {
-    const tailles = (l.taillant || []).length ? l.taillant : ['TU'];
-    const couleurs = [...new Set((l.detail || []).map((x) => x.couleur).filter(Boolean))];
-    if (!couleurs.length) couleurs.push('');
-    const q = (c, t) => (l.detail || []).find((x) => x.couleur === c && x.taille === t)?.qte || '';
-    return `<div class="panneau" style="padding:10px 12px;margin-bottom:10px" data-l="${i}" data-fv="${l.fiche_version_id}">
-      <div class="row-f"><b class="mono">${esc(l.reference)}</b> v${l.version} ${l.derniere_version && l.derniere_version !== l.version ? `<span class="badge fut">v${l.derniere_version} existe</span>` : ''} — ${esc(l.designation || '')}
-        <span class="spacer"></span>${prix ? `<label class="small">Prix HT <input class="court" data-pu value="${l.pu ?? ''}" inputmode="decimal" style="width:90px"></label><label class="small">Remise % <input class="court" data-rem value="${l.remise || 0}" style="width:60px"></label>` : ''}</div>
-      <table class="nombres grille-q"><thead><tr><th>Couleur</th>${tailles.map((t) => `<th class="n">${esc(t)}</th>`).join('')}</tr></thead><tbody>
-        ${couleurs.map((c) => `<tr><td><input data-coul value="${esc(c)}" placeholder="Couleur" style="width:120px"></td>${tailles.map((t) => `<td class="n"><input data-t="${esc(t)}" value="${q(c, t)}" inputmode="decimal" style="width:56px;text-align:right"></td>`).join('')}</tr>`).join('')}
-      </tbody></table><button type="button" class="btn ghost sm" data-addc>+ Couleur</button></div>`;
-  };
-  grandeFenetre(`<h3>Commande à compléter #${b.id} · ${esc(b.client_nom)}</h3><div class="msg err" hidden role="alert"></div>
-    <div class="grille2"><div class="champ"><label for="ac-bc">N° bon de commande client</label><input id="ac-bc" name="bc" value="${esc(b.bc_client || '')}" maxlength="80"></div>
-      <div class="champ"><label for="ac-l">Livraison voulue</label><input id="ac-l" name="livraison" type="date" value="${b.livraison ? String(b.livraison).slice(0, 10) : ''}"></div></div>
-    <div id="ac-lignes">${b.lignes.map(ligneHtml).join('')}</div>
-    ${ok ? `<label class="chk-l"><input type="checkbox" name="lancer" checked> Lancer les OF à la validation (bloqués pour un produit sans nomenclature ni gamme)</label>
-      <label class="chk-l"><input type="checkbox" name="perte"> Confirmer une vente à perte (si signalée)</label>` : '<p class="mute small">Valider demande le droit « Commandes › valider » et de voir les prix.</p>'}
-    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button>
-      ${peut('commercial.commandes', 'annuler') ? '<button type="button" class="btn ghost" data-ac="abandon">Abandonner</button>' : ''}
-      ${prix ? '<button type="button" class="btn ghost" data-ac="enr">Enregistrer</button>' : ''}${ok ? '<button class="btn" value="ok">Valider la commande</button>' : ''}</div>`, async (f) => {
-    const v = await enregistrer(f); if (!v) return false;
-    const r = await api('POST', `/api/commandes-a-completer/${b.id}/valider`, { version: v, lancer_of: f.lancer?.checked !== false, confirmer_perte: !!f.perte?.checked });
-    const L = r.lancement || { lances: [], bloques: [] };
-    toast(`Commande ${r.commande.numero} validée. OF lancés : ${L.lances.map((x) => x.numero).join(', ') || 'aucun'}${L.bloques.length ? ' · bloqués : ' + L.bloques.map((x) => (x.reference || '') + ' (' + x.motif + ')').join(', ') : ''}.`);
-    route(); return true;
-  });
-  let version = b.version;
-  const f = $('#fen-form');
-  const lire = () => [...f.querySelectorAll('[data-l]')].map((d) => ({ fiche_version_id: +d.dataset.fv,
-    ...(prix ? { pu: Number(String(d.querySelector('[data-pu]').value).replace(',', '.')) || 0, remise: Number(String(d.querySelector('[data-rem]').value).replace(',', '.')) || 0 } : {}),
-    detail: [...d.querySelectorAll('tbody tr')].flatMap((tr) => { const c = tr.querySelector('[data-coul]').value.trim(); return [...tr.querySelectorAll('[data-t]')].map((i) => ({ couleur: c, taille: i.dataset.t === 'TU' ? '' : i.dataset.t, qte: Number(String(i.value).replace(',', '.')) || 0 })).filter((x) => x.qte > 0); }) }));
-  async function enregistrer(fo) {
-    const r = await api('PUT', '/api/commandes-a-completer/' + b.id, { version, bc_client: fo.bc.value.trim(), livraison: fo.livraison.value || undefined, lignes: lire() });
-    version = r.version; return version;
-  }
-  f.addEventListener('click', async (e) => {
-    const a = e.target.closest('[data-addc]');
-    if (a) { const tb = a.previousElementSibling.querySelector('tbody'); const tr = tb.rows[0].cloneNode(true); tr.querySelectorAll('input').forEach((i) => (i.value = '')); tb.appendChild(tr); return; }
-    const x = e.target.closest('[data-ac]'); if (!x) return;
-    try {
-      if (x.dataset.ac === 'enr') { await enregistrer(f); toast('Commande enregistrée (toujours à compléter).'); }
-      if (x.dataset.ac === 'abandon') { const motif = prompt('Motif de l’abandon :'); if (!motif) return; await api('POST', `/api/commandes-a-completer/${b.id}/abandonner`, { version, motif }); toast('Commande abandonnée.'); $('#fen').close(); route(); }
-    } catch (er) { toast(er.message, true); }
-  });
-}
+/* ================================================================ Commandes à compléter (0.17–0.19) : retiré en 0.20.0
+   Les commandes du Studio arrivent dans Gestion › Commandes (« En attente accord client », bouton « À valider »). */
+ECRANS.aCompleter = async () => { location.hash = '#commercial/commandes'; };
 
 /* ================================================================ Étiquettes (Production) */
+// 0.21.8 : la génération d'étiquettes butait sur un toast rouge d'une ligne, sans dire où corriger.
+// Fenêtre explicite : pourquoi l'étiquette légale a besoin de la composition du tissu, et les 3 étapes pour la saisir.
+function compositionManquante(message) {
+  grandeFenetre(`<h3>Composition textile manquante</h3>
+    <div role="alert" style="background:#B4442F;color:#fff;border-radius:8px;padding:11px 13px;font-size:13px;line-height:1.45;margin:0 0 12px">${esc(message || '')}</div>
+    <p>L’étiquette de composition est une <b>étiquette légale</b> : elle porte les fibres en % (français et arabe), les symboles d’entretien ISO 3758 et l’origine. Ces informations ne sont pas sur la fiche produit, elles appartiennent au <b>tissu</b> (article matière).</p>
+    <p class="small" style="margin:14px 0 6px"><b>Pour débloquer, trois étapes :</b></p>
+    <ol class="small" style="margin:0 0 12px 18px;line-height:1.7">
+      <li><b>Stock MP › Articles matières</b> : créez le tissu en reprenant <b>exactement</b> le nom de la nomenclature (ex. « Molleton »), famille <b>Tissu</b>.</li>
+      <li><b>Stock MP › Composition des tissus</b> : saisissez les fibres (total 100 %) et les cinq symboles d’entretien.</li>
+      <li>Revenez ici, cliquez <b>Générer</b> : le tissu est reconnu par son nom, sans avoir à relier la nomenclature.</li>
+    </ol>
+    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button></div>`, async () => true);
+}
+
 ECRANS.etiquettes = async (m) => {
   const L = await api('GET', '/api/etiquettes/file');
   const gen = peut('production.etiquettes', 'creer'), exp = peut('production.etiquettes', 'exporter'), imp = peut('production.etiquettes', 'valider');
@@ -322,7 +230,10 @@ ECRANS.etiquettes = async (m) => {
     const b = e.target.closest('[data-e]'); if (!b) return;
     if (b.dataset.e === 'rouleau') return imprimerRouleau(+b.dataset.of);
     try { const r = await api('POST', `/api/prod/of/${b.dataset.of}/etiquettes`); toast(`${r.of} : ${r.nouvelles} nouvelle(s) étiquette(s).`); route(); }
-    catch (x) { toast(x.message, true); }
+    catch (x) {
+      if (x.code === 'tissu_absent' || /composition de tissu/i.test(x.message || '')) return compositionManquante(x.message);
+      toast(x.message, true);
+    }
   };
 };
 
@@ -449,7 +360,7 @@ route = async function () {
   const h = location.hash.match(/^#(t|f)\/([A-Za-z0-9]{1,20})$/);
   if (h && typeof MOI !== 'undefined' && MOI && !MOI.doit_changer_mdp) {
     if (h[1] === 't') { history.replaceState(null, '', '#accueil'); await _routeOrig(); return afficherTracabilite(h[2]); }
-    if (peut('infographie.fiches')) { history.replaceState(null, '', '#infographie/fiches'); await _routeOrig(); return ouvrirFiche(+h[2]); }
+    if (peut('infographie.fiches')) { history.replaceState(null, '', '#infographie/commandes_clients'); await _routeOrig(); return ouvrirFiche(+h[2]); }
     history.replaceState(null, '', '#accueil');
   }
   return _routeOrig();
@@ -457,12 +368,24 @@ route = async function () {
 
 /* ================================================================ menus */
 (function brancherMenus() {
-  Object.assign(MODS.infographie.f, { fiches: { t: 'natif', ecran: 'bibliotheque', ico: 'doc', libelle: 'Bibliothèque des fiches', d: 'Fiches techniques versionnées : 3D, versions, duplication, proposition au commercial' } });
-  Object.assign(MODS.commercial.f, { a_completer: { t: 'natif', ecran: 'aCompleter', fonction: 'commandes', ico: 'list', libelle: 'Commandes à compléter', d: 'Proposées par l’Infographie : quantités, prix, validation → CMD + OF' },
-    codes_barres: { t: 'natif', ecran: 'codesBarres', ico: 'hash', libelle: 'Codes-barres', d: 'Un code par taille × couleur, code sachet, pièces par sachet' } });
-  Object.assign(MODS.production.f, { etiquettes: { t: 'natif', ecran: 'etiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Composition (FR/AR, entretien, QR) et emballage ; aperçu PDF, Excel' } });
-  Object.assign(MODS.stock_mp.f, { compositions: { t: 'natif', ecran: 'compositions', fonction: 'articles', ico: 'list', libelle: 'Composition des tissus', d: 'Fibres % et entretien FR / AR' } });
-  Object.assign(MODS.parametres.f, { etiquettes: { t: 'natif', ecran: 'paramEtiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Origine, réserve, format, préfixe GS1, fibres' } });
+  // insère des fonctions à une place précise du menu (l'ordre des clés = l'ordre d'affichage)
+  const placer = (mod, apres, ajouts, enTete) => {
+    const f = MODS[mod].f, out = {};
+    if (enTete) Object.assign(out, ajouts);
+    for (const [k, v] of Object.entries(f)) { if (ajouts[k]) continue; out[k] = v; if (k === apres) Object.assign(out, ajouts); }
+    if (!enTete && !Object.keys(ajouts).every((k) => out[k])) Object.assign(out, ajouts);
+    MODS[mod].f = out;
+  };
+  // Infographie : la procédure commence par la Bibliothèque des fiches, puis le Studio 3D, puis le Catalogue
+  // 0.20.0 : la Bibliothèque des fiches (schéma fiches, en lecture seule après la bascule) n'est plus au menu ; les fiches FC / FF
+  // sont avec chaque commande dans la Gestion. #infographie/fiches mène aux Commandes clients.
+  delete MODS.infographie.f.fiches;
+  // Commercial : « Commandes à compléter » juste sous « Commandes »
+  delete MODS.commercial.f.a_completer;
+  placer('commercial', 'produits_finis', { codes_barres: { t: 'natif', ecran: 'codesBarres', ico: 'hash', libelle: 'Codes-barres', d: 'Un code par taille × couleur, code sachet, pièces par sachet' } });
+  placer('production', 'pointage', { etiquettes: { t: 'natif', ecran: 'etiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Composition (FR/AR, entretien, QR) et emballage ; rouleau TSC, PDF, Excel' } });
+  placer('stock_mp', 'fiches', { compositions: { t: 'natif', ecran: 'compositions', fonction: 'articles', ico: 'list', libelle: 'Composition des tissus', d: 'Fibres % et entretien FR / AR' } });
+  placer('parametres', 'factures_param', { etiquettes: { t: 'natif', ecran: 'paramEtiquettes', ico: 'doc', libelle: 'Étiquettes', d: 'Origine, réserve, format, préfixe GS1, fibres' } });
 })();
 
 /* ================================================================ Codes-barres produit (Commercial) */
@@ -474,7 +397,7 @@ ECRANS.codesBarres = async (m) => {
     const q = $('#recherche').value.trim().toLowerCase();
     const l = P.filter((p) => !q || JSON.stringify([p.reference, p.client_nom, p.designation]).toLowerCase().includes(q));
     $('#liste').innerHTML = l.length ? `<table><thead><tr><th>Référence</th><th>Client</th><th>Sexe</th><th>Tailles</th><th></th></tr></thead><tbody>
-      ${l.map((p) => `<tr class="cliquable" data-id="${p.id}"><td class="mono"><b>${esc(p.reference)}</b></td><td>${esc(p.client_nom || 'Basique')}</td><td>${esc(SEXE_L[p.sexe] || p.sexe)}</td><td class="small">${esc((p.taillant || []).join(' '))}</td><td><button class="btn ghost sm">Codes</button></td></tr>`).join('')}</tbody></table>`
+      ${l.map((p) => `<tr class="cliquable" data-id="${p.id}"><td class="mono"><b>${esc(p.reference)}</b></td><td>${esc(p.client_nom || '— sans client —')}</td><td>${esc(SEXE_L[p.sexe] || p.sexe)}</td><td class="small">${esc((p.taillant || []).join(' '))}</td><td><button class="btn ghost sm">Codes</button></td></tr>`).join('')}</tbody></table>`
       : '<div class="vide">Aucun produit fini.</div>';
   };
   $('#recherche').oninput = dess; dess();
@@ -495,3 +418,15 @@ ECRANS.codesBarres = async (m) => {
     });
   };
 };
+
+/* ================================================================ Quantités par taille (Infographie → commercial) */
+// Saisies UNE fois par l'infographiste dans la fiche, reprises dans la commande à compléter ; le commercial
+// vérifie et ajuste avant validation. Aucune double saisie.
+// 0.17.0 (spec flux Studio 3D § 11.4) : les quantités ne se saisissent PLUS ici. Elles se saisissent dans le Studio 3D, dans
+// la commande du client (étape 4 « Tailles et quantités »), une seule fois ; la bibliothèque n'affiche que la dernière saisie.
+function quantitesHtml(f, br) {
+  const q = Array.isArray(br?.quantites) ? br.quantites : [];
+  return `<h4 style="margin:14px 0 6px">Quantités</h4><p class="mute small">Les quantités par couleur × taille se saisissent dans le <b>Studio 3D</b>, dans la commande du client (étape 4 « Tailles et quantités »).${q.length ? ' Dernière saisie : ' + q.map((x) => `${esc(x.couleur || '—')} ${esc(x.taille || 'TU')} : ${x.qte}`).join(' · ') + '.' : ''}</p>`;
+}
+/* 0.21.0 : l'ancien écran « Produits du catalogue 3D » (création de produit, BOM, gamme) est supprimé :
+ les références se créent dans Commercial › Produits finis ; les modèles 3D dans Infographie › Paramètres produit 3D. */

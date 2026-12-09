@@ -67,7 +67,7 @@ async function client(db, id) {
   const c = r.donnees;
   const export_ = c.type_client === 'export';
   return {
-    snap: { id: c.id, name: c.name || '', contact: c.contact || '', address: c.address || '', city: c.city || '', phone: c.phone || '', email: c.email || '', mf: c.mf || '', country: c.country || '' },
+    snap: { id: c.id, name: c.name || '', contact: c.contact || '', address: c.address || '', city: c.city || '', phone: c.phone || '', email: c.email || '', mf: c.mf || '', liv_address: c.liv_address || '', liv_city: c.liv_city || '', doc_facture: c.doc_facture || 'siege', doc_bl: c.doc_bl || 'livraison', country: c.country || '' },
     type_client: export_ ? 'export' : 'local',
     devise: export_ && ['EUR', 'USD'].includes(c.devise) ? c.devise : 'DT',
   };
@@ -147,7 +147,7 @@ async function construire(db, b, avant) {
   if (!export_) {
     const t = await taux(db, 'tva_normale', date);
     if (t === null) throw leve('tva_absente', 'Aucun taux de TVA en vigueur à cette date (Paramètres › Fiscalité).');
-    tva = t; prixTtc = b.prix_ttc ?? avant?.prix_ttc ?? true;
+    tva = t; prixTtc = b.prix_ttc ?? avant?.prix_ttc ?? true;   // le mode vient du document ; l'interface envoie prix_ttc:false (H.T.)
     fodec = cl.devise === 'DT' ? ((await taux(db, 'fodec', date)) || 0) : 0; // 0.9.1 : FODEC des ventes locales
   }
   const lignes = await nettoyerLignes(db, b.lignes ?? avant?.lignes, cl.devise);

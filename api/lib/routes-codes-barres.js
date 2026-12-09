@@ -8,9 +8,9 @@ const S = require('./securite');
 const D = require('./droits');
 const E = require('./etiquetage');
 
-const erreur = (reply, code, err, message) => reply.code(code).send({ erreur: err, message });
+const erreur = (reply, code, err, message, extra) => reply.code(code).send({ erreur: err, message, ...extra });
 const exige = (f, a) => S.exigerConnexion({ droit: [f, a] });
-const capte = (reply) => (e) => { if (e.statusCode && e.code) return erreur(reply, e.statusCode, e.code, e.message); throw e; };
+const capte = (reply) => (e) => { if (e.statusCode && e.code) return erreur(reply, e.statusCode, e.code, e.message, e.extra); throw e; };
 const leve = (code, message, statusCode = 400) => Object.assign(new Error(message), { statusCode, code });
 
 /** Couleurs connues d'un produit : celles de ses commandes et OF (sinon une seule « » = toutes couleurs). */
@@ -66,6 +66,30 @@ module.exports = async function routesCodesBarres(app) {
     return { crees };
   }).catch(capte(reply)));
 
+  // 0.19.1 : effacer TOUS les codes-barres d'un produit (puis « Créer les codes-barres » les recrée, avec de NOUVEAUX
+  // numéros : un numéro effacé n'est jamais réattribué). Si des étiquettes ont déjà été imprimées avec ces codes, il faut
+  // confirmer (confirmer_etiquettes) : les étiquettes déjà posées ne seront plus reconnues au scan.
+  app.delete('/api/produits/:id/codes-barres', {
+    preHandler: exige('commercial.codes_barres', 'supprimer'),
+    schema: { params: { type: 'object', properties: { id: { type: 'integer' } } },
+      querystring: { type: 'object', additionalProperties: false, properties: { confirmer_etiquettes: { type: 'boolean' } } } },
+  }, async (req, reply) => transaction(async (c) => {
+    const p = (await c.query('select id, reference from pf.produits where id = $1 for update', [req.params.id])).rows[0];
+    if (!p) throw leve('introuvable', 'Produit fini introuvable.', 404);
+    const codes = (await c.query('select code, type, taille, couleur, conditionnement from pf.codes_barres where produit_id = $1 order by id', [p.id])).rows;
+    if (!codes.length) return { ok: true, supprimes: 0 };
+    const etiq = (await c.query('select count(*)::int n from prod.etiquettes where code_barres = any($1)', [codes.map((x) => x.code)])).rows[0].n;
+    if (etiq && !req.query.confirmer_etiquettes) throw Object.assign(leve('codes_imprimes',
+      `${etiq} étiquette(s) déjà imprimée(s) portent ces codes-barres : après suppression, elles ne seront plus reconnues au scan. Confirmez pour supprimer quand même.`, 409), { extra: { etiquettes: etiq } });
+    await c.query(`select set_config('erp.suppression_codes', $1, true)`, [String(p.id)]);
+    await c.query('delete from pf.codes_barres where produit_id = $1', [p.id]);
+    await c.query(`select set_config('erp.suppression_codes', '', true)`);
+    await S.auditer(c, req, 'codes_barres_supprimes', { entite: 'produit_fini', entiteId: p.reference,
+      avant: { codes: codes.map((x) => `${x.taille || 'TU'}/${x.couleur || '*'}${x.conditionnement > 1 ? '×' + x.conditionnement : ''}=${x.code}`) },
+      details: { etiquettes_imprimees: etiq || undefined } });
+    return { ok: true, supprimes: codes.length, etiquettes_imprimees: etiq };
+  }).catch(capte(reply)));
+
   // pièces par sachet (1, 2, 10 pour torchons, serviettes, coiffes…) : crée le code « sachet » au besoin
   app.put('/api/produits/:id/conditionnement', {
     preHandler: exige('commercial.codes_barres', 'modifier'),
@@ -81,6 +105,15 @@ module.exports = async function routesCodesBarres(app) {
     const crees = await creerCodesProduit(c, req.utilisateur, p.id);
     return { ok: true, crees };
   }).catch(capte(reply)));
+
+  // 0.19.0 : image du code-barres (SVG, sans prix) pour la fiche produit — barres + chiffres lisibles
+  app.get('/api/codes-barres/:code/image.svg', { preHandler: exige('commercial.codes_barres', 'lire'),
+    schema: { params: { type: 'object', properties: { code: { type: 'string', maxLength: 20 } } } } }, async (req, reply) => {
+    const r = (await pool.query('select code, type from pf.codes_barres where code = $1', [req.params.code])).rows[0];
+    if (!r) return erreur(reply, 404, 'introuvable', 'Code-barres inconnu.');
+    reply.header('content-type', 'image/svg+xml; charset=utf-8').header('cache-control', 'private, max-age=86400');
+    return svgCode(r.type, r.code);
+  });
 
   // recherche par code scanné (inventaire, BL, contrôle) : sans prix
   app.get('/api/codes-barres/:code', { preHandler: exige('commercial.codes_barres', 'lire'), schema: { params: { type: 'object', properties: { code: { type: 'string', maxLength: 20 } } } } }, async (req, reply) => {
@@ -151,6 +184,23 @@ module.exports = async function routesCodesBarres(app) {
     return { ok: true };
   }).catch(capte(reply)));
 };
+/** SVG d'un code-barres : module de 2 px, zones de silence, texte sous les barres. */
+function svgCode(type, code) {
+  const m = E.modulesCode(type, code), q = 10, w = 2, h = 70;
+  const W = (m.length + 2 * q) * w;
+  let barres = '';
+  for (let i = 0; i < m.length;) {
+    if (m[i] !== '1') { i++; continue; }
+    let j = i; while (j < m.length && m[j] === '1') j++;
+    barres += `<rect x="${(q + i) * w}" y="6" width="${(j - i) * w}" height="${h}"/>`;
+    i = j;
+  }
+  const esc = String(code).replace(/[&<>"]/g, '');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${h + 26}" width="${W}" height="${h + 26}"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${barres}</g>`
+    + `<text x="${W / 2}" y="${h + 21}" font-family="monospace" font-size="15" text-anchor="middle" letter-spacing="1">${esc}</text></svg>`;
+}
+
 module.exports.creerCodesProduit = creerCodesProduit;
+module.exports.svgCode = svgCode;
 module.exports.codePour = codePour;
 module.exports.couleursDe = couleursDe;

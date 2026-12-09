@@ -23,6 +23,8 @@ const ICO = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
+  rh: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21c0-3.5 3-6 7-6s7 2.5 7 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.8 0 5 1.8 5 4.5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   truck: '<path d="M1 6h13v10H1zM14 10h4l4 4v2h-8"/><circle cx="5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
   euro: '<circle cx="12" cy="12" r="9"/><path d="M15 9a3.5 3.5 0 1 0 0 6M7.5 11h6M7.5 13h6"/>',
@@ -48,10 +50,10 @@ const ICO = {
 /* ================================================================ modules et fonctions (affichage) */
 // t : 'cadre' (écran de l'application 3.3.0), 'natif' (écran ERP), 'futur' (lot à venir, texte du cahier des charges)
 const MODS = {
-  infographie: { court: 'Infographie', desc: 'Studio 3D, fiches techniques et catalogue, partagés par tous les postes.', f: {
+  infographie: { court: 'Infographie', desc: 'Commandes clients, Studio 3D, fiches techniques et paramètres produit 3D, partagés par tous les postes.', f: {
     studio: { t: 'cadre', page: 'studio', ico: 'cube', d: 'Composer les tenues en 3D, couleurs, logos, marquage' },
     fiches: { t: 'cadre', page: 'studio', ico: 'doc', d: 'Fiche technique DIGITAL-TEX générée depuis le Studio 3D' },
-    catalogue: { t: 'cadre', page: 'catalogue', ico: 'grid', d: 'Produits, modèles 3D, couleurs, staff, tarifs' },
+    catalogue: { t: 'cadre', page: 'catalogue', ico: 'cube', libelle: 'Paramètres produit 3D', d: 'Modèles 3D (GLB, zones d’impression), références reliées, couleurs, sections, staff, tarifs' },
     lookbook: { t: 'futur', lot: 10, ico: 'image', d: 'Mannequins réalistes portant les tenues, par service',
       cdc: ['Choisir le client et créer les services (Accueil, Cuisine, Maintenance…), le nombre de personnes et le genre des mannequins.',
         'Pour chaque service : produits de l’ERP, tissu, couleur Pantone TPX / TCX, col, poignets, logos et marquage repris du Studio 3D.',
@@ -88,16 +90,22 @@ const MODS = {
     retenues: { t: 'natif', ecran: 'retenues', ico: 'percent', d: 'Certificats émis (voir Compta générale)' },
     exports: { t: 'natif', ecran: 'exportsF', ico: 'down', d: 'Journal des achats, balance âgée' },
   } },
+  rh: { court: 'RH', desc: 'Personnes de la société (0.20.0) : matricule, fonction, entrée. Base des ouvriers de l’atelier et de la paie (lot 9).', f: {
+    personnes: { t: 'natif', ecran: 'personnes', ico: 'user', libelle: 'Personnes', d: 'Matricule, nom, fonction, date d’entrée, actif' },
+    salaries: { t: 'natif', ecran: 'salariesRh', droit: 'paie.salaries', ico: 'lock', libelle: 'Dossiers salariés', d: 'Dossier confidentiel, contrats et affectations datés' },
+  } },
   paie: { court: 'Paie', desc: 'Paie tunisienne au lot 9 : barème libre, convention collective de la bonneterie et de la confection affichée à titre indicatif.', f: {
-    salaries: { t: 'futur', lot: 9, ico: 'user', d: 'Dossiers salariés', cdc: ['Identité, CIN, n° CNSS, contrat (CDI, CDD, SIVP…), catégorie et échelon, convention collective, situation familiale, RIB.'] },
-    elements: { t: 'futur', lot: 9, ico: 'list', d: 'Primes, heures, absences', cdc: ['Éléments paramétrables et datés : salaire de base, primes, heures supplémentaires, absences, congés, avances et prêts.'] },
+    personnes: { t: 'natif', ecran: 'personnes', ico: 'user', libelle: 'Personnes', d: 'Matricule, nom, fonction, date d’entrée (même liste que RH › Personnes)' },
+    salaries: { t: 'natif', ecran: 'salariesRh', ico: 'user', libelle: 'Dossiers salariés', d: 'Identité confidentielle, contrats, rémunérations et postes datés' },
+    elements: { t: 'natif', ecran: 'preparationPaie', ico: 'list', libelle: 'Préparation de paie', d: 'Variables du mois, primes, absences, heures, contrôles et simulation non définitive' },
     bulletins: { t: 'futur', lot: 9, ico: 'doc', d: 'Bulletins de paie PDF', cdc: ['Cotisations CNSS, IRPP selon le barème en vigueur : tables paramétrables par date, à valider par le comptable.'] },
     declarations: { t: 'futur', lot: 9, ico: 'shield', d: 'CNSS et déclarations fiscales', cdc: ['États préparatoires (formats exacts à obtenir auprès du comptable et des organismes).'] },
     journal: { t: 'futur', lot: 9, ico: 'chart', d: 'Journal et livre de paie', cdc: ['Journal de paie, livre de paie, état des virements bancaires.'] },
   } },
-  production: { court: 'Production', desc: 'OF en 3 parties (0.11.0), affectation et pointage version simple (0.12.0), BOM et gammes versionnées.', f: {
+  production: { court: 'Production', desc: 'OF par usines (Bazim, Taourit) et paquets QR (0.22.2), OF en 3 parties (0.11.0), affectation et pointage version simple (0.12.0), BOM et gammes versionnées.', f: {
     of: { t: 'natif', ecran: 'planCharge', ico: 'list', libelle: 'Plan de charge', d: 'Commandes à produire, délais, retards' },
     etapes: { t: 'natif', ecran: 'of', ico: 'check', libelle: 'Ordres de fabrication', d: '3 parties : coupe, marquage, assemblage' },
+    ateliers: { t: 'natif', ecran: 'ateliers', fonction: 'of', ico: 'grid', libelle: 'Usines et postes', d: 'Usines Bazim et Taourit, postes (coupe, contrôle, broderie, impression, assemblage, finition), produits → usine et patronage' },
     taches: { t: 'natif', ecran: 'taches', ico: 'user', libelle: 'Affectation', d: 'Ouvriers affectés aux parties des OF ; ouvriers de l’atelier' },
     pointage: { t: 'natif', ecran: 'pointage', ico: 'clock', libelle: 'Pointage', d: 'Début / fin des tâches par ouvrier, temps prévu vs réel' },
   } },
@@ -121,10 +129,12 @@ const MODS = {
   } },
   parametres: { court: 'Paramètres', desc: 'Comptes, rôles, société, fiscalité, numérotation, journal et sauvegardes.', f: {
     utilisateurs: { t: 'natif', ecran: 'comptes', ico: 'user', d: 'Un compte par personne' },
+    pins: { t: 'natif', ecran: 'pins', ico: 'lock', libelle: 'Codes PIN tablettes', adminSeul: true, d: 'Definir, remplacer, retirer et deverrouiller les PIN de la tablette atelier — Super administrateur seulement' },
     roles: { t: 'natif', ecran: 'roles', ico: 'shield', d: 'Droits par module et par action' },
     societe: { t: 'natif', ecran: 'onglet', onglet: 'societe', ico: 'building', d: 'Coordonnées, MF, RC, RIB, logo' },
     fiscalite: { t: 'natif', ecran: 'onglet', onglet: 'fiscalite', ico: 'percent', d: 'TVA, timbre, datés' },
     baremes_paie: { t: 'futur', lot: 9, ico: 'scale', d: 'Barèmes CNSS et IRPP datés', cdc: ['Réponse du comptable (21/10/2026) : barème de paie libre, saisi par la société ; la grille de la convention collective sectorielle de la bonneterie et de la confection est affichée à titre indicatif seulement.', 'Tous les taux et barèmes sont des tables datées : une nouvelle valeur ne modifie jamais un bulletin déjà validé.'] },
+    saisons: { t: 'natif', ecran: 'saisons', ico: 'calendar', libelle: 'Saisons', d: 'Liste des saisons (ex. PE2027), choisie à chaque fiche et commande' },
     numerotation: { t: 'natif', ecran: 'onglet', onglet: 'numerotation', ico: 'hash', d: 'Préfixes et compteurs' },
     factures_param: { t: 'natif', ecran: 'onglet', onglet: 'factures', fonction: 'societe', ico: 'doc', libelle: 'Factures', d: 'Facturation multi-BL (activer / désactiver)' },
     audit: { t: 'natif', ecran: 'journal', ico: 'list', d: 'Qui a fait quoi, et quand' },
@@ -137,11 +147,11 @@ const MODS = {
     valorisation: { t: 'natif', ecran: 'valorisation', ico: 'scale', d: 'Valeur des stocks (FIFO) et coûts d’achat' },
   } },
 };
-const ORDRE = ['infographie', 'commercial', 'compta_clients', 'compta_fournisseurs', 'compta_generale', 'paie', 'production', 'bom', 'stock_mp', 'stock_pf', 'parametres'];
+const ORDRE = ['infographie', 'commercial', 'compta_clients', 'compta_fournisseurs', 'compta_generale', 'rh', 'paie', 'production', 'bom', 'stock_mp', 'stock_pf', 'parametres'];
 const PAGES_CADRE = {
   studio: { src: '/studio/index.html', titre: 'Studio 3D' },
   gestion: { src: '/studio/gestion.html', titre: 'Gestion' },
-  catalogue: { src: '/studio/parametres.html', titre: 'Catalogue' },
+  catalogue: { src: '/studio/parametres.html', titre: 'Paramètres produit 3D' },
   produits: { src: '/studio/produits-finis.html', titre: 'Produits finis' },
 };
 const ONGLET_FONCTION = { dash: 'tableau', orders: 'commandes', bls: 'bl', invoices: 'factures', clients: 'clients' };
@@ -239,6 +249,12 @@ const MARQUAGE = { serigraphie: 'Sérigraphie', broderie: 'Broderie', flex: 'Fle
 
 async function gestion(force) {
   if (!GEST || force) GEST = await api('GET', '/api/commercial/gestion');
+  // 0.21.6 : une réponse vide (serveur occupé, relance après un lancement d'OF) laissait GEST à null et
+  // l'écran plantait sur « Cannot read properties of null (reading 'orders') ». On normalise une fois pour toutes.
+  if (!GEST || typeof GEST !== 'object') GEST = {};
+  if (!Array.isArray(GEST.orders)) GEST.orders = [];
+  if (!Array.isArray(GEST.bls)) GEST.bls = [];
+  if (!Array.isArray(GEST.invoices)) GEST.invoices = [];
   return GEST;
 }
 
@@ -269,21 +285,46 @@ function carteServeur() {
 
 /* ================================================================ cadres persistants (Studio 3D, Gestion, Catalogue) */
 const CADRES = {}; let CADRES_UTIL = null;
-function viderCadres() { for (const k of Object.keys(CADRES)) { CADRES[k].remove(); delete CADRES[k]; } $('#cadres')?.querySelector('.charge')?.remove(); CADRES_UTIL = null; }
+function viderCadres() { for (const k of Object.keys(CADRES)) { try { CADRES[k].remove(); } catch (_) { /* */ } delete CADRES[k]; } $('#cadres')?.querySelectorAll('.charge').forEach((c) => c.remove()); CADRES_UTIL = null; }
 window.viderCadres = viderCadres;
 function montrerCadre(page, onglet) {
   const zone = $('#cadres');
   if (CADRES_UTIL !== null && CADRES_UTIL !== MOI.id) viderCadres();
   CADRES_UTIL = MOI.id;
   let f = CADRES[page];
+  /* 0.22.30 : un cadre peut avoir ete retire du DOM (fenetre fermee, viderCadres partiel,
+     deplacement rate) tout en restant memorise : on le considere inexistant et on le recree. */
+  if (f && (!f.isConnected || f.dataset.retire === '1' || !document.contains(f))) { try { f.remove(); } catch (_) { /* */ } delete CADRES[page]; f = null; }
+  if (f && f.contentWindow === null) { try { f.remove(); } catch (_) { /* */ } delete CADRES[page]; f = null; }
   if (!f) {
     const q = new URLSearchParams(); if (onglet) q.set('onglet', onglet); q.set('prix', voit('prix') ? '1' : '0');
     f = document.createElement('iframe');
     f.src = PAGES_CADRE[page].src + '?' + q; f.title = PAGES_CADRE[page].titre; f.dataset.page = page;
     f.setAttribute('allow', 'clipboard-write; fullscreen');
+    /* 0.22.30 : un cadre recree ne doit jamais laisser un ancien message de chargement. */
+    zone.querySelectorAll(`.charge[data-page="${page}"]`).forEach((c) => c.remove());
     const ch = document.createElement('div'); ch.className = 'charge'; ch.dataset.page = page; ch.innerHTML = `<i></i><span>${esc(PAGES_CADRE[page].titre)} — chargement…</span>`;
     zone.appendChild(ch); zone.appendChild(f); CADRES[page] = f;
-    f.addEventListener('load', () => setTimeout(() => zone.querySelector(`.charge[data-page="${page}"]`)?.remove(), 400));
+    f.dataset.pret = '0';
+    let garde = null;
+    f.addEventListener('load', () => {
+      f.dataset.pret = '1';
+      if (garde) { clearTimeout(garde); garde = null; }
+      setTimeout(() => zone.querySelector(`.charge[data-page="${page}"]`)?.remove(), 400);
+    });
+    /* 0.22.33 : un chargement LENT garde sa roue de progression. On ajoute seulement,
+       apres 25 s, un lien discret "recharger" (les pages du Studio pesent 1,3 Mo et
+       mettent 6 a 18 s en reseau reel : un delai plus court sonnait une fausse panne). */
+    garde = setTimeout(() => {
+      if (CADRES[page] !== f || f.dataset.pret === '1' || !f.isConnected) return;
+      const c = zone.querySelector(`.charge[data-page="${page}"]`);
+      if (!c || c.querySelector('[data-recharger]')) return;
+      const sp = c.querySelector('span');
+      if (sp) sp.textContent = esc(PAGES_CADRE[page].titre) + ' — chargement long… ';
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.recharger = page; b.textContent = 'recharger';
+      c.appendChild(b);
+    }, 25000);
   } else if (onglet) {
     f.contentWindow?.postMessage({ erp: true, type: 'onglet', onglet }, location.origin);
   }
@@ -292,6 +333,40 @@ function montrerCadre(page, onglet) {
   zone.classList.remove('cache'); $('#contenu').hidden = true;
 }
 function cacherCadres() { $('#cadres').classList.add('cache'); $('#contenu').hidden = false; }
+/* 0.22.30 : filet de securite — tout cadre memorise qui n'est plus dans la page est oublie
+   (sinon l'ecran reste blanc au retour, sans aucune requete ni erreur). */
+setInterval(() => {
+  const z2 = $('#cadres');
+  for (const k of Object.keys(CADRES)) {
+    const f = CADRES[k];
+    if (!f || !document.contains(f)) {
+      try { if (f) { f.dataset.retire = '1'; f.remove(); } } catch (_) { /* */ }
+      z2?.querySelectorAll(`.charge[data-page="${k}"]`).forEach((c) => c.remove());
+      delete CADRES[k];
+    }
+  }
+  /* tout message de chargement dont le cadre n'existe plus est retire */
+  z2?.querySelectorAll('.charge').forEach((c) => {
+    const pg = c.dataset.page;
+    if (!pg || !z2.querySelector(`iframe[data-page="${pg}"]`)) c.remove();
+  });
+}, 2000);
+/* 0.22.29 : un cadre ferme depuis sa fenetre doit etre oublie, sinon il reste un iframe detache
+   dans CADRES et l'ecran reste blanc au retour (aucune nouvelle requete, aucun contenu). */
+window.redessiner = () => { try { route(); } catch (e) { console.error('Redessin de l ecran impossible :', e); } };
+window.oublierCadre = (page) => {
+  const f = CADRES[page];
+  if (f) { try { f.dataset.retire = '1'; f.remove(); } catch (_) { /* */ } }
+  $('#cadres')?.querySelectorAll(`.charge[data-page="${page}"]`).forEach((c) => c.remove());
+  delete CADRES[page];
+};
+/* etat des cadres, pour le diagnostic : page -> { present, connecte, adresse } */
+window.etatCadres = () => Object.fromEntries(Object.entries(CADRES).map(([k, v]) => [k, { present: !!v, connecte: !!(v && v.isConnected), retire: v && v.dataset.retire === '1', adresse: v && v.src }]));
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-recharger]') : null; if (!b) return;
+  e.preventDefault(); const p = b.dataset.recharger; delete CADRES[p];
+  try { montrerCadre(p); } catch (x) { console.error('Rechargement du cadre', p, x); }
+});
 const versCadres = (msg, sauf) => { for (const f of Object.values(CADRES)) if (f.contentWindow && f.contentWindow !== sauf) f.contentWindow.postMessage({ erp: true, ...msg }, location.origin); };
 
 addEventListener('message', (e) => {
@@ -301,7 +376,7 @@ addEventListener('message', (e) => {
     case 'ouvrir': location.hash = m.page === 'gestion' ? lien('commercial', voit('prix') ? 'commandes' : 'commandes') : m.page === 'parametres' ? lien('infographie', 'catalogue') : lien('infographie', 'studio'); break;
     case 'notify':
       versCadres({ type: 'notify', ch: m.ch, data: m.data }, e.source);
-      if (m.ch === 'catalogue-saved') { CAT_ERP = null; if (CADRES.studio && e.source !== CADRES.studio.contentWindow) toast('Catalogue enregistré. Le Studio 3D l’utilisera à sa prochaine ouverture (bouton « Recharger le studio »).'); }
+      if (m.ch === 'catalogue-saved') { CAT_ERP = null; if (CADRES.studio && e.source !== CADRES.studio.contentWindow) toast('Paramètres produit 3D enregistrés. Le Studio 3D les utilisera à sa prochaine ouverture (bouton « Recharger le studio »).'); }
       break;
     case 'catalogue-enregistre': CAT_ERP = null; break;
     case 'donnees-modifiees': GEST = null; versCadres({ type: 'rafraichir' }, e.source); break;
@@ -316,13 +391,17 @@ addEventListener('message', (e) => {
 });
 
 /* ================================================================ rail, panneau, fil */
-const modulesVus = () => (ACC?.modules || []).slice().sort((a, b) => ORDRE.indexOf(a.code) - ORDRE.indexOf(b.code));
+const modulesVus = () => (ACC?.modules || []).filter((m) => MODS[m.code]).slice().sort((a, b) => ORDRE.indexOf(a.code) - ORDRE.indexOf(b.code));
+const codesRoles = (u) => ((u && u.roles) || []).map((x) => (typeof x === 'string' ? x : (x && (x.code || x.role)))).filter(Boolean);
+const estSuperAdmin = () => codesRoles(MOI).includes('super_admin');
 const fonctionsVues = (mod) => {
-  const m = ACC?.modules.find((x) => x.code === mod); if (!m) return [];
+  const m = ACC?.modules.find((x) => x.code === mod); if (!m || !MODS[mod]) return [];
   const lisibles = new Set(m.fonctions.map((f) => f.code.split('.')[1]));
   return Object.entries(MODS[mod].f).filter(([k, d]) => {
+    if (d.adminSeul) return estSuperAdmin();
     if (k === 'tableau') return voit('prix') && lisibles.has('commandes');
     if (d.prix && !voit('prix')) return false;
+    if (d.droit) return peut(d.droit, 'lire') && voit('salaires');
     return lisibles.has(d.fonction || k);
   }).map(([k, d]) => ({ code: k, ...d, libelle: d.libelle || libFonction(mod, k) }));
 };
@@ -379,6 +458,7 @@ async function route() {
   const m = $('#contenu');
   if (mod === 'accueil') { appliquerPanneau(false); cacherCadres(); m.scrollTop = 0; return ecranAccueil(m); }
   const d = MODS[mod].f[fn];
+  if (d.adminSeul && !estSuperAdmin()) { appliquerPanneau(false); cacherCadres(); m.innerHTML = entete('Reserve a l administrateur', '') + '<div class="panneau"><div class="vide">La gestion des codes PIN est reservee au compte <b>Super administrateur</b> : elle ne peut pas etre deleguee a un role.</div></div>'; return; }
   if (d.t === 'cadre' && !(d.page === 'gestion' && !voit('prix'))) { appliquerPanneau(d.page === 'studio'); return montrerCadre(d.page, d.onglet); }
   appliquerPanneau(false); cacherCadres(); m.scrollTop = 0;
   try {
@@ -419,7 +499,7 @@ document.addEventListener('click', (e) => {
     $('#v-app').classList.toggle('replie', PANNEAU_FORCE[cle]);
   }
   if (b.dataset.act === 'deconnexion' && Object.keys(CADRES).length) {
-    if (!confirm('Se déconnecter ? Ce qui n’est pas enregistré dans le Studio 3D, la Gestion ou le Catalogue sera perdu.')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    if (!confirm('Se déconnecter ? Ce qui n’est pas enregistré dans le Studio 3D, la Gestion ou les réglages 3D sera perdu.')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
     viderCadres(); ACC = null; GEST = null;
   } else if (b.dataset.act === 'deconnexion') { ACC = null; GEST = null; }
   if (b.dataset.act === 'recharger-studio' && CADRES.studio) { if (confirm('Recharger le studio ? La composition en cours non enregistrée sera perdue.')) { CADRES.studio.remove(); delete CADRES.studio; location.hash = '#infographie/studio'; route(); } }
@@ -441,7 +521,7 @@ async function ecranAccueil(m) {
   if (lit('commercial.commandes') || lit('production.of')) {
     try {
       const g = await gestion(true);
-      const cmds = g.orders.map((o) => ({ o, a: avancement(o, g.bls) })).filter((x) => x.a.etat === 'a_produire' || x.a.etat === 'partielle');
+      const cmds = (g.orders || []).map((o) => ({ o, a: avancement(o, g.bls) })).filter((x) => x.a.etat === 'a_produire' || x.a.etat === 'partielle');
       const retard = cmds.filter((x) => (ecartJours(x.o.delivery) ?? 1) < 0).length;
       const semaine = cmds.filter((x) => { const j = ecartJours(x.o.delivery); return j !== null && j >= 0 && j <= 7; }).length;
       const cible = lit('production.of') ? lien('production', 'of') : lien('commercial', 'commandes');
@@ -500,6 +580,7 @@ async function ecranOngletParam(m, o) {
   await ({ societe: ongletSociete, fiscalite: ongletFiscalite, numerotation: ongletNumerotation, factures: ongletFactures })[o]($('#p-param'));
 }
 ECRANS.comptes = (m) => pageComptes(m);
+ECRANS.pins = (m) => pagePins(m);
 ECRANS.roles = (m) => pageRoles(m);
 ECRANS.journal = (m) => pageJournal(m);
 
@@ -534,12 +615,12 @@ function brancherRecherche(dess) { const i = $('#recherche'); dess(''); i.oninpu
 ECRANS.planCharge = async (m, d = {}) => {
   const g = await gestion(true);
   const tout = !!d.tout;
-  const lignes = g.orders.map((o) => ({ o, a: avancement(o, g.bls), j: ecartJours(o.delivery) }));
+  const lignes = (g.orders || []).map((o) => ({ o, a: avancement(o, g.bls), j: ecartJours(o.delivery) }));
   const enCours = lignes.filter((x) => x.a.etat === 'a_produire' || x.a.etat === 'partielle');
   const retard = enCours.filter((x) => x.j !== null && x.j < 0);
   const k7 = enCours.filter((x) => x.j !== null && x.j >= 0 && x.j <= 7);
   m.innerHTML = entete(tout ? 'Commandes' : 'Plan de charge', tout ? 'Consultation sans prix : quantités, tailles, couleurs, délais.' : 'Commandes à produire, classées par date de livraison promise. Les ordres de fabrication en 3 parties arrivent au lot 7.',
-    `<div class="row-f">${rechercheHtml('Client, n° de commande, produit…')}<div class="champ" style="margin:0"><select id="filtre">${tout ? '<option value="tout">Toutes</option>' : ''}<option value="encours">À produire / livrer</option><option value="retard">En retard</option><option value="7j">Sous 7 jours</option>${tout ? '' : '<option value="tout">Toutes</option>'}</select></div></div>`) +
+    `<div class="row-f">${rechercheHtml('Client, n° de commande, produit…')}<div class="champ" style="margin:0"><select id="tri" aria-label="Tri"><option value="recent">Plus récente d’abord</option><option value="livraison">Livraison la plus proche</option></select></div><div class="champ" style="margin:0"><select id="filtre">${tout ? '<option value="tout">Toutes</option>' : ''}<option value="encours">À produire / livrer</option><option value="retard">En retard</option><option value="7j">Sous 7 jours</option>${tout ? '' : '<option value="tout">Toutes</option>'}</select></div></div>`) +
     `<div class="chiffres"><div class="chiffre"><b>${enCours.length}</b><span>commandes en cours</span></div><div class="chiffre"><b>${enCours.reduce((s, x) => s + x.a.reste, 0)}</b><span>pièces restant à livrer</span></div>
       <div class="chiffre ${retard.length ? 'alerte' : ''}"><b>${retard.length}</b><span>en retard</span></div><div class="chiffre"><b>${k7.length}</b><span>à livrer sous 7 jours</span></div></div>
     <div class="panneau" id="liste"></div>`;
@@ -547,21 +628,33 @@ ECRANS.planCharge = async (m, d = {}) => {
     const q = $('#recherche').value.trim().toLowerCase(), f = $('#filtre').value;
     let l = f === 'tout' ? lignes : f === 'retard' ? retard : f === '7j' ? k7 : enCours;
     if (q) l = l.filter((x) => JSON.stringify([x.o.number, x.o.client?.name, x.o.clientPO, (x.o.lines || []).map((y) => [y.designation, y.staff, y.color])]).toLowerCase().includes(q));
-    l = l.slice().sort((a, b) => (a.o.delivery || '9999').localeCompare(b.o.delivery || '9999'));
+    // 0.21.9 : tri au choix, avec l'heure. « recent » = la plus récente d'abord (date + heure), « livraison » = la plus proche.
+    const tTri = (($('#tri') || {}).value) || 'recent';
+    const ts = (o) => String(o.cree_le || o.date || '');
+    l = l.slice().sort(tTri === 'livraison'
+      ? (a, b) => (a.o.delivery || '9999').localeCompare(b.o.delivery || '9999') || ts(b).localeCompare(ts(a))
+      : (a, b) => ts(b).localeCompare(ts(a)));
     $('#liste').innerHTML = l.length ? `<table><thead><tr><th>Commande</th><th>Client</th><th>Livraison promise</th><th class="masque-mobile">Marquage</th><th class="masque-mobile">Services</th><th>Avancement</th><th>État</th></tr></thead><tbody>
       ${l.map(({ o, a, j }) => {
         const pct = a.tot ? Math.round(a.fait / a.tot * 100) : 0;
         const del = o.delivery ? `${jour(o.delivery)}${a.etat === 'a_produire' || a.etat === 'partielle' ? (j < 0 ? ` <span class="badge ret">${-j} j de retard</span>` : j <= 7 ? ` <span class="badge fut">J-${j}</span>` : '') : ''}` : '<span class="mute">non fixée</span>';
         const staff = [...new Set((o.lines || []).map((y) => y.staff).filter(Boolean))];
-        return `<tr data-cmd="${esc(o.id)}" class="cliquable"><td class="mono"><b>${esc(o.number)}</b>${o.clientPO ? `<div class="mute small">${esc(o.clientPO)}</div>` : ''}</td><td>${esc(o.client?.name || '')}</td><td>${del}</td>
+        return `<tr data-cmd="${esc(o.id)}" class="cliquable"><td class="mono"><b>${esc(o.number)}</b>${o.clientPO ? `<div class="mute small">${esc(o.clientPO)}</div>` : ''}${o.cree_le ? `<div class="mute small">${esc(horodate(o.cree_le))}</div>` : ''}</td><td>${esc(o.client?.name || '')}</td><td>${del}</td>
           <td class="masque-mobile">${esc(MARQUAGE[o.printBox] || o.printBox || '—')}</td><td class="masque-mobile small">${staff.map((s) => `<span class="etiq">${esc(s)}</span>`).join('') || '—'}</td>
           <td><div class="jauge" title="${a.fait} livrées sur ${a.tot}"><i style="width:${pct}%"></i></div><span class="small mute">${a.fait} / ${a.tot} pièces</span></td>
           <td><span class="badge ${ETAT_CMD[a.etat][1]}">${ETAT_CMD[a.etat][0]}</span></td></tr>`;
       }).join('')}</tbody></table>` : '<div class="vide">Aucune commande pour ce filtre.</div>';
   };
-  $('#recherche').oninput = dess; $('#filtre').onchange = dess; dess();
-  $('#liste').onclick = (e) => { const tr = e.target.closest('[data-cmd]'); if (tr) detailCommande(g, g.orders.find((o) => o.id === tr.dataset.cmd)); };
+  $('#recherche').oninput = dess; $('#filtre').onchange = dess; if ($('#tri')) $('#tri').onchange = dess; dess();
+  $('#liste').onclick = (e) => { const tr = e.target.closest('[data-cmd]'); if (tr) detailCommande(g, (g.orders || []).find((o) => o.id === tr.dataset.cmd)); };
 };
+// 0.21.9 : date + heure lisibles (le serveur envoie un horodatage ISO).
+function horodate(v) {
+  if (!v) return '';
+  const d = new Date(v); if (isNaN(d)) return String(v);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function detailCommande(g, o) {
   const a = avancement(o, g.bls);
   const prods = (o.products || []).filter((p) => p.thumb);
@@ -614,13 +707,34 @@ ECRANS.encours = async (m) => {
   };
 };
 
+// 0.22.35 : DocsDT (docs-dt.js, 446 Ko) n'est PLUS chargé au démarrage. Il ne sert qu'à
+// imprimer un document : on le charge à la première impression, puis on le garde.
+let _promesseDocsDT = null;
+function chargerDocsDT() {
+  if (window.DocsDT) return Promise.resolve(window.DocsDT);
+  if (!_promesseDocsDT) {
+    _promesseDocsDT = new Promise((ok, ko) => {
+      const sc = document.createElement('script');
+      sc.src = '/docs-dt.js?v=0.22.35';
+      sc.onload = () => (window.DocsDT ? ok(window.DocsDT) : ko(new Error('Module d’impression indisponible.')));
+      sc.onerror = () => {
+        _promesseDocsDT = null;
+        ko(new Error('Module d’impression indisponible : vérifiez la connexion, puis réessayez.'));
+      };
+      document.head.appendChild(sc);
+    });
+  }
+  return _promesseDocsDT;
+}
+window.chargerDocsDT = chargerDocsDT;
+
 // 0.9.1 : facture imprimée au format DIGITAL-TEX depuis la comptabilité (même gabarit que la Gestion)
 async function imprimerFactureDT(f) {
   try {
     if (!f) return;
-    if (!window.DocsDT) throw new Error('Module d’impression non chargé : rechargez la page (Ctrl+F5).');
+    await chargerDocsDT();
     const G = await gestion(), cl = (G.clients || []).find((c) => c.id === f.client?.id);
-    const bytes = await window.DocsDT.buildDocDT(window.DocsDT.dataFacture(f, { clientCode: (cl && cl.code) || '' }));
+    const bytes = await window.DocsDT.buildDocDT(window.DocsDT.dataFacture(f, { clientCode: (cl && cl.code) || '', client: cl }));
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     if (!window.open(url, '_blank')) { const a = document.createElement('a'); a.href = url; a.download = f.number + '.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
     setTimeout(() => URL.revokeObjectURL(url), 120000);
@@ -709,10 +823,11 @@ const REG = {
       ['stock_mini', 'Seuil minimum', { type: 'number' }], ['emplacement', 'Emplacement'], ['prix_achat', 'Prix d’achat (DT)', { type: 'number', vis: 'achats' }], ['note', 'Note', { w2: 1 }]] },
 };
 ECRANS.registre = async (m, d) => {
+  if (d.reg === 'fournisseurs') return ecranFournisseurs(m);
   const R = REG[d.reg];
   const lignes = await api('GET', '/api/registres/' + d.reg);
   let fourn = [];
-  if (d.reg === 'articles_mp' && peut('compta_fournisseurs.fournisseurs')) { try { fourn = (await api('GET', '/api/registres/fournisseurs')).filter((x) => x.actif).map((x) => x.nom); } catch (_) { /* */ } }
+  if (d.reg === 'articles_mp' && peut('compta_fournisseurs.fournisseurs')) { try { fourn = (await api('GET', '/api/registres/fournisseurs')).filter((x) => x.actif); } catch (_) { /* */ } }
   const cols = R.cols.filter((c) => !c[2]?.includes('prix') || voit('achats'));
   const cree = peut(R.droit, 'creer'), modif = peut(R.droit, 'modifier'), exp = peut(R.droit, 'exporter');
   m.innerHTML = entete(R.titre, `${lignes.filter((x) => x.actif).length} fiche(s) active(s). ${R.sous}`,
@@ -732,7 +847,8 @@ ECRANS.registre = async (m, d) => {
     grandeFenetre(`<h3>${x ? esc(x.nom || x.designation) : 'Nouveau ' + R.un}</h3><div class="msg err" hidden role="alert"></div>
       <div class="grille2">${ch.map(([k, l, o = {}]) => {
         const v = x?.[k] ?? '';
-        const liste = o.fourn ? fourn : o.liste;
+        if (o.fourn && fourn.length) return `<div class="champ"><label for="rg-fournisseur-id">Fournisseur enregistré</label><select id="rg-fournisseur-id" name="fournisseur_id" ${ro ? 'disabled' : ''}><option value="">— Texte libre / historique —</option>${fourn.map(z => `<option value="${z.id}" ${z.id === x?.fournisseur_id ? 'selected' : ''}>${esc(z.code || 'Sans code')} · ${esc(z.nom)}</option>`).join('')}</select><label for="rg-fournisseur">Nom fournisseur (si non enregistré)</label><input id="rg-fournisseur" name="fournisseur" maxlength="300" value="${esc(v)}" ${ro ? 'disabled' : ''}></div>`;
+        const liste = o.fourn ? fourn.map(z => z.nom) : o.liste;
         const inp = `<input id="rg-${k}" name="${k}" ${o.type ? `type="${o.type}" ${o.type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''}` : ''} value="${esc(v)}" ${o.req ? 'required' : ''} maxlength="300" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''} ${liste ? `list="dl-${k}"` : ''} ${ro ? 'disabled' : ''}>${liste ? `<datalist id="dl-${k}">${liste.map((z) => `<option value="${esc(z)}">`).join('')}</datalist>` : ''}`;
         return `<div class="champ" ${o.w2 ? 'style="grid-column:1/-1"' : ''}><label for="rg-${k}">${esc(l)}${o.req ? ' *' : ''}</label>${inp}</div>`;
       }).join('')}</div>
@@ -742,6 +858,7 @@ ECRANS.registre = async (m, d) => {
       if (ro) return true;
       const body = {};
       for (const [k, , o = {}] of ch) { const v = f[k].value.trim(); if (o.type === 'number') { if (v !== '') body[k] = Number(v.replace(',', '.')); } else body[k] = v; }
+      if (f.elements.namedItem('fournisseur_id')?.value) body.fournisseur_id = +f.elements.namedItem('fournisseur_id').value;
       if (x) { body.version = x.version; body.actif = f.actif.checked; await api('PUT', `/api/registres/${d.reg}/${x.id}`, body); toast('Fiche enregistrée.'); }
       else { await api('POST', '/api/registres/' + d.reg, body); toast('Fiche créée.'); }
       route(); return true;
@@ -754,6 +871,117 @@ ECRANS.registre = async (m, d) => {
     const tr = e.target.closest('tr[data-id]'); if (tr) formulaire(lignes.find((x) => x.id === +tr.dataset.id));
   };
 };
+
+/* ---------- Fournisseurs : fiche dédiée, même vocabulaire et mêmes couleurs ERP ---------- */
+async function ecranFournisseurs(m) {
+  const droit = 'compta_fournisseurs.fournisseurs';
+  const [lignes, categories] = await Promise.all([api('GET', '/api/registres/fournisseurs'), api('GET', '/api/fournisseurs/categories')]);
+  const cree = peut(droit, 'creer'), modif = peut(droit, 'modifier'), sup = peut(droit, 'supprimer');
+  m.innerHTML = entete('Fournisseurs', `${lignes.filter(x => x.actif).length} fiche(s) active(s). Coordonnées et contacts partagés avec la comptabilité et le stock.`,
+    `<div class="row-f">${rechercheHtml('Code, nom, catégorie, contact…')}<button class="btn ghost" data-fr="categories">Catégories</button>${peut(droit, 'exporter') ? '<button class="btn ghost" data-fr="csv">CSV</button>' : ''}${cree ? '<button class="btn cta" data-fr="nouveau">+ Nouveau fournisseur</button>' : ''}</div>`) +
+    '<label class="chk-l"><input type="checkbox" id="fr-inactifs"> Afficher les fournisseurs désactivés</label><div class="panneau" id="fr-liste" style="overflow:auto"></div>';
+  const dess = () => {
+    const q = $('#recherche').value.trim().toLocaleLowerCase('fr');
+    const l = lignes.filter(x => ($('#fr-inactifs').checked || x.actif) && (!q || JSON.stringify(x).toLocaleLowerCase('fr').includes(q)));
+    $('#fr-liste').innerHTML = l.length ? `<table><thead><tr><th>Code</th><th>Fournisseur</th><th>Catégorie</th><th>Contact principal</th><th class="masque-mobile">Téléphone</th><th class="masque-mobile">Ville</th><th>État</th></tr></thead><tbody>${l.map(x => `<tr class="cliquable ${x.actif ? '' : 'inactif-l'}" data-fournisseur="${x.id}"><td class="mono small">${esc(x.code || '—')}</td><td><b>${esc(x.nom)}</b></td><td>${esc(x.categorie || '—')}${['Tissu', 'Tissus'].includes(x.categorie) ? '<div class="mute small">À reclasser</div>' : ''}</td><td>${esc(x.contact || '—')}${(x.contacts || []).length > 1 ? `<div class="mute small">${x.contacts.length} contacts</div>` : ''}</td><td class="masque-mobile">${esc(x.telephone || '—')}</td><td class="masque-mobile">${esc(x.ville || '—')}</td><td><span class="badge ${x.actif ? 'ok' : 'anc'}">${x.actif ? 'Actif' : 'Désactivé'}</span></td></tr>`).join('')}</tbody></table>` : '<div class="vide">Aucun fournisseur ne correspond.</div>';
+  };
+  $('#recherche').oninput = dess; $('#fr-inactifs').onchange = dess; dess();
+  const ouvrir = async (x, edition = false) => {
+    const ro = !!x && !edition;
+    let verrou = false, terminee = false, timer;
+    const url = x ? `/api/fournisseurs/${x.id}/verrou` : '';
+    if (x && edition) { await api('POST', url, {}); verrou = true; }
+    const contacts = structuredClone(x?.contacts || []);
+    const champ = (k, label, options = {}) => `<div class="champ" ${options.large ? 'style="grid-column:1/-1"' : ''}><label for="fr-${k}">${label}${options.requis ? ' *' : ''}</label><input id="fr-${k}" name="${k}" value="${esc(x?.[k] || '')}" maxlength="300" ${options.requis ? 'required' : ''} ${ro ? 'disabled' : ''}></div>`;
+    const choix = categories.filter(c => c.actif || c.id === x?.categorie_id);
+    grandeFenetre(`<h3>${x ? esc(x.nom) : 'Nouveau fournisseur'}</h3><div class="msg err" hidden role="alert"></div>
+      <div class="row-f" style="justify-content:space-between;margin-bottom:18px"><span class="mute small">${x ? 'Version ' + x.version + ' · ' + (x.actif ? 'Fournisseur actif' : 'Fournisseur désactivé') : 'Le code est attribué automatiquement à l’enregistrement.'}</span><div class="row-f">${ro && modif ? '<button type="button" class="btn" data-fr-modifier>Modifier fournisseur</button>' : ''}${ro && sup ? '<button type="button" class="btn danger" data-fr-supprimer>Supprimer fournisseur</button>' : ''}</div></div>
+      <h4 class="titre-bloc">Identité du fournisseur</h4><div class="grille2">
+      <div class="champ"><label for="fr-code">Code fournisseur</label><input id="fr-code" value="${esc(x?.code || 'Attribué à l’enregistrement')}" readonly><span class="aide">Unique et jamais réattribué.</span></div>
+      ${champ('nom', 'Raison sociale', { requis: true })}
+      <div class="champ"><label for="fr-categorie">Catégorie</label><select id="fr-categorie" name="categorie" ${ro ? 'disabled' : ''}><option value="">— À préciser —</option>${choix.map(c => `<option value="${esc(c.libelle)}" ${c.id === x?.categorie_id ? 'selected' : ''}>${esc(c.libelle)}${c.historique ? ' — historique, à reclasser' : !c.actif ? ' — désactivée' : ''}</option>`).join('')}</select></div>${champ('mf', 'Matricule fiscal')}</div>
+      ${['Tissu', 'Tissus'].includes(x?.categorie) ? '<div class="msg info small">Catégorie historique conservée. Choisissez « Tissus finis » ou « Tissus écru » seulement après vérification.</div>' : ''}
+      <h4 class="titre-bloc">Coordonnées</h4><div class="grille2">${champ('adresse', 'Adresse', { large: true })}${champ('ville', 'Ville')}</div>
+      <div class="row-f" style="justify-content:space-between"><h4 class="titre-bloc">Contacts</h4>${!ro ? '<button class="btn ghost sm" type="button" data-fr-plus>+ Contact</button>' : ''}</div>
+      <p class="mute small">Le contact principal alimente aussi les autres écrans de l’ERP.</p><div id="fr-contacts"></div>
+      <h4 class="titre-bloc">Conditions et suivi</h4><div class="grille2">${champ('conditions', 'Conditions de paiement')}${champ('note', 'Note')}</div>
+      ${x && !ro ? `<label class="chk-l"><input type="checkbox" name="actif" ${x.actif ? 'checked' : ''}> Fournisseur actif — désactiver le retire des nouveaux choix, sans effacer l’historique.</label>` : ''}
+      <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>${ro ? 'Fermer' : 'Annuler'}</button>${!ro ? '<button class="btn" value="ok">Enregistrer</button>' : ''}</div>`, async f => {
+      if (ro) return true;
+      lireContacts();
+      const body = { contacts };
+      for (const k of ['nom', 'categorie', 'mf', 'adresse', 'ville', 'conditions', 'note']) body[k] = f.elements.namedItem(k).value.trim();
+      if (x) { body.version = x.version; body.actif = f.elements.namedItem('actif').checked; }
+      await api(x ? 'PUT' : 'POST', '/api/registres/fournisseurs' + (x ? '/' + x.id : ''), body);
+      terminee = true; toast('Fournisseur enregistré.'); route(); return true;
+    });
+    const f = $('#fen-form'), dialog = $('#fen');
+    const lireContacts = () => f.querySelectorAll('[data-contact]').forEach(tr => {
+      const c = contacts[+tr.dataset.contact]; tr.querySelectorAll('[data-k]').forEach(i => { c[i.dataset.k] = i.type === 'radio' ? i.checked : i.value; });
+    });
+    const dessContacts = () => {
+      $('#fr-contacts', f).innerHTML = contacts.length ? contacts.map((c, i) => `<fieldset data-contact="${i}" style="border:1px solid var(--rule);border-radius:10px;padding:14px;margin:0 0 12px;min-width:0"><legend class="mute small">Contact ${i + 1}</legend><div class="grille2">${[['nom', 'Nom'], ['poste', 'Poste / fonction'], ['telephone', 'Téléphone'], ['email', 'E-mail']].map(([k, l]) => `<div class="champ"><label for="fc-${i}-${k}">${l}</label><input id="fc-${i}-${k}" data-k="${k}" ${k === 'email' ? 'type="email"' : k === 'telephone' ? 'type="tel"' : ''} value="${esc(c[k] || '')}" maxlength="300" ${ro ? 'disabled' : ''}></div>`).join('')}</div><div class="row-f" style="justify-content:space-between"><label class="chk-l"><input type="radio" name="contact_principal" data-k="principal" ${c.principal ? 'checked' : ''} ${ro ? 'disabled' : ''}> Contact principal</label>${!ro ? `<button type="button" class="btn ghost sm" data-fr-retirer="${i}">Retirer ce contact</button>` : ''}</div></fieldset>`).join('') : '<p class="mute">Aucun contact renseigné.</p>';
+    };
+    dessContacts();
+    const afficherErreur = e => erreurDans($('.msg.err', f), e.message);
+    f.addEventListener('click', async e => {
+      try {
+        if (e.target.closest('[data-fr-plus]')) { lireContacts(); contacts.push({ nom: '', poste: '', telephone: '', email: '', principal: !contacts.length }); dessContacts(); }
+        const retirer = e.target.closest('[data-fr-retirer]');
+        if (retirer) { lireContacts(); contacts.splice(+retirer.dataset.frRetirer, 1); if (contacts.length && !contacts.some(c => c.principal)) contacts[0].principal = true; dessContacts(); }
+        if (e.target.closest('[data-fr-modifier]')) { terminee = true; dialog.close(); setTimeout(() => ouvrir(x, true).catch(e => toast(e.message, true)), 0); }
+        if (e.target.closest('[data-fr-supprimer]')) {
+          const usage = await api('GET', `/api/fournisseurs/${x.id}/usages`);
+          if (usage.utilise) {
+            toast('Ce fournisseur a été utilisé : suppression interdite. Utilisez « Modifier fournisseur », puis décochez « Fournisseur actif ».', true); return;
+          }
+          if (!confirm(`Supprimer définitivement ${x.nom} (${x.code || 'sans code'}) ? Aucun usage n’a été détecté. Le code restera réservé.`)) return;
+          await api('POST', url, {}); verrou = true;
+          await api('DELETE', `/api/registres/fournisseurs/${x.id}`, { version: x.version, confirmation: true });
+          terminee = true; dialog.close(); toast('Fournisseur supprimé. Code conservé dans l’historique.'); route();
+        }
+      } catch (err) { afficherErreur(err); }
+    });
+    if (verrou) timer = setInterval(() => api('POST', url, {}).catch(e => { clearInterval(timer); afficherErreur(e); }), 10 * 60 * 1000);
+    dialog.addEventListener('close', () => { clearInterval(timer); if (verrou) api('DELETE', url).catch(() => {}); if (!terminee && edition) toast('Modification abandonnée.'); }, { once: true });
+  };
+  m.onclick = e => {
+    const action = e.target.closest('[data-fr]')?.dataset.fr;
+    if (action === 'nouveau') ouvrir(null, true).catch(e => toast(e.message, true));
+    if (action === 'categories') gererCategoriesFournisseurs().catch(e => toast(e.message, true));
+    if (action === 'csv') csv('fournisseurs.csv', [['Code', 'Nom', 'Catégorie', 'Contact principal', 'Téléphone', 'E-mail', 'Ville', 'Actif'], ...lignes.map(x => [x.code, x.nom, x.categorie, x.contact, x.telephone, x.email, x.ville, x.actif ? 'oui' : 'non'])]);
+    const tr = e.target.closest('[data-fournisseur]'); if (tr) ouvrir(lignes.find(x => x.id === +tr.dataset.fournisseur)).catch(e => toast(e.message, true));
+  };
+}
+
+async function gererCategoriesFournisseurs() {
+  const droit = 'compta_fournisseurs.fournisseurs', modif = peut(droit, 'modifier'), sup = peut(droit, 'supprimer'), cree = peut(droit, 'creer');
+  let cats = await api('GET', '/api/fournisseurs/categories');
+  grandeFenetre(`<h3>Catégories fournisseurs</h3><div class="msg err" hidden role="alert"></div><p class="mute">Renommer met à jour les fiches, jamais les documents. Une catégorie utilisée se désactive ; elle ne se supprime pas.</p>${cree ? '<div class="row-f"><div class="champ" style="flex:1"><label for="cf-nouveau">Nouvelle catégorie</label><input id="cf-nouveau" maxlength="100"></div><button type="button" class="btn" data-cf="ajouter">Ajouter</button></div>' : ''}<div id="cf-liste"></div><div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button></div>`, () => false);
+  const f = $('#fen-form');
+  const dess = () => $('#cf-liste', f).innerHTML = cats.map(c => `<div class="panneau" data-cat="${c.id}" style="padding:12px;margin:10px 0"><div class="row-f"><div class="champ" style="flex:1;min-width:120px;margin:0"><label for="cf-${c.id}">${c.historique ? 'Historique · à reclasser' : c.actif ? 'Catégorie active' : 'Catégorie désactivée'}</label><input id="cf-${c.id}" data-libelle value="${esc(c.libelle)}" maxlength="100" ${!modif || c.historique ? 'disabled' : ''}></div>${!c.historique && modif ? `<button type="button" class="btn sm" data-cf="enregistrer">Enregistrer</button><button type="button" class="btn ghost sm" data-cf="actif">${c.actif ? 'Désactiver' : 'Réactiver'}</button>` : ''}${!c.historique && sup ? '<button type="button" class="btn danger sm" data-cf="supprimer">Supprimer</button>' : ''}</div></div>`).join('');
+  dess();
+  f.addEventListener('click', async e => {
+    const a = e.target.closest('[data-cf]'); if (!a) return;
+    a.disabled = true;
+    try {
+      const action = a.dataset.cf;
+      if (action === 'ajouter') { await api('POST', '/api/fournisseurs/categories', { libelle: $('#cf-nouveau', f).value.trim() }); $('#cf-nouveau', f).value = ''; }
+      else {
+        const tr = a.closest('[data-cat]'), c = cats.find(x => x.id === +tr.dataset.cat), base = `/api/fournisseurs/categories/${c.id}`;
+        if (action === 'supprimer' && !confirm(`Supprimer la catégorie « ${c.libelle} » si elle n’est pas utilisée ?`)) return;
+        if (action === 'actif' && !confirm(`${c.actif ? 'Désactiver' : 'Réactiver'} la catégorie « ${c.libelle} » ?`)) return;
+        await api('POST', base + '/verrou', {});
+        try {
+          await api(action === 'supprimer' ? 'DELETE' : 'PUT', base, action === 'supprimer' ? { version: c.version } : { version: c.version, libelle: $('[data-libelle]', tr).value.trim(), actif: action === 'actif' ? !c.actif : c.actif });
+        } finally { await api('DELETE', base + '/verrou').catch(() => {}); }
+      }
+      cats = await api('GET', '/api/fournisseurs/categories'); dess(); toast('Catégories enregistrées.');
+    } catch (err) { erreurDans($('.msg.err', f), err.message); }
+    finally { a.disabled = false; }
+  });
+  $('#fen').addEventListener('close', () => route(), { once: true });
+}
 
 /* ---------- Sauvegardes ---------- */
 ECRANS.sauvegardes = async (m) => {
@@ -771,6 +999,15 @@ ECRANS.sauvegardes = async (m) => {
 /* ================================================================ 0.7.0 — COMPTABILITÉ (réponses du comptable du 21/10/2026)
    Exports au choix CSV ou Excel · factures export en EUR / USD (TVA 0 %) · retenue à la source à part (module 11) · CMUP. */
 const DEV_DEC = (d) => (d === 'EUR' || d === 'USD' ? 2 : 3);
+// 0.21.15 : les prix se saisissent en HORS TAXE et s'affichent au format 999,999 (virgule décimale, 3 décimales).
+// Les champs numériques acceptent indifféremment « 12,5 » et « 12.5 » : la virgule est convertie à la frappe.
+const nombreFr = (v) => { const n = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const prixFr = (v) => (+v || 0).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches('input[type="number"]')) return;
+  if (typeof t.value === 'string' && t.value.includes(',')) t.value = t.value.replace(',', '.');
+}, true);
 const md = (v, d = 'DT') => (+v || 0).toLocaleString('fr-FR', { minimumFractionDigits: DEV_DEC(d), maximumFractionDigits: DEV_DEC(d) }) + ' ' + d;
 const devF = (f) => (f.currency === 'EUR' || f.currency === 'USD' ? f.currency : 'DT');
 const iso = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -1260,3 +1497,175 @@ ECRANS.valorisation = async (m) => {
 
 /* ================================================================ démarrage */
 testerServeur();
+
+/* ================================================================ 0.20.0 : Paramètres › Saisons, RH › Personnes
+   Routes (A2) : GET/POST/PUT /api/saisons, GET/POST/PUT /api/rh/personnes. Pas de suppression : on désactive. */
+const pasEncore = (x) => x && x.statut === 404 && (x.code === 'introuvable_route' || /Adresse inconnue/.test(x.message)) ? '<div class="vide">Cette fonction n’est pas encore disponible sur le serveur (mise à jour en cours).</div>' : null;
+ECRANS.saisons = async (m) => {
+  let L;
+  try { L = await api('GET', '/api/saisons'); } catch (x) { const v = pasEncore(x); if (v) { m.innerHTML = entete('Saisons', '') + v; return; } throw x; }
+  L = Array.isArray(L) ? L : L.saisons || [];
+  const cree = peut('parametres.saisons', 'creer'), modif = peut('parametres.saisons', 'modifier');
+  m.innerHTML = entete('Saisons', `${L.filter((s) => s.active).length} active(s). La saison se choisit à chaque commande et à chaque fiche du Studio 3D ; la collection d’un produit propose la saison par défaut (même code).`,
+    `<div class="row-f">${rechercheHtml('Code, libellé…')}${cree ? '<button class="btn cta" data-sa="nouvelle">+ Nouvelle saison</button>' : ''}</div>`) +
+    '<label class="chk-l"><input type="checkbox" id="inactifs"> Afficher les saisons désactivées</label><div class="panneau" id="liste" style="overflow:auto"></div>';
+  const dess = () => {
+    const q = $('#recherche').value.trim().toLowerCase(), ina = $('#inactifs').checked;
+    const l = L.filter((s) => (ina || s.active) && (!q || JSON.stringify([s.code, s.libelle]).toLowerCase().includes(q)));
+    $('#liste').innerHTML = l.length ? `<table><thead><tr><th>Code</th><th>Libellé</th><th>Début</th><th>Fin</th><th>État</th></tr></thead><tbody>
+      ${l.map((s) => `<tr class="cliquable ${s.active ? '' : 'inactif-l'}" data-id="${s.id}"><td class="mono"><b>${esc(s.code)}</b></td><td>${esc(s.libelle || '')}</td><td>${s.debut ? jour(s.debut) : '—'}</td><td>${s.fin ? jour(s.fin) : '—'}</td><td>${s.active ? '<span class="badge vig">Active</span>' : '<span class="badge anc">Désactivée</span>'}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="vide">${L.length ? 'Aucune saison ne correspond.' : 'Aucune saison pour l’instant.' + (cree ? ' Cliquez sur « + Nouvelle saison ».' : '')}</div>`;
+  };
+  $('#recherche').oninput = dess; $('#inactifs').onchange = dess; dess();
+  const form = (s) => {
+    const ro = s ? !modif : !cree;
+    fenetre(`<h3>${s ? 'Saison ' + esc(s.code) : 'Nouvelle saison'}</h3><div class="msg err" hidden role="alert"></div>
+      <div class="grille2">
+        <div class="champ"><label for="sa-code">Code *</label><input id="sa-code" name="code" required maxlength="20" pattern="[A-Za-z0-9-]{2,20}" value="${esc(s?.code || '')}" placeholder="PE2027" ${ro || s ? 'disabled' : ''}><span class="aide">2 à 20 caractères : lettres, chiffres, tiret (mis en majuscules). Ex. : PE2027, AH2026.</span></div>
+        <div class="champ"><label for="sa-lib">Libellé</label><input id="sa-lib" name="libelle" maxlength="80" value="${esc(s?.libelle || '')}" placeholder="Printemps-été 2027" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="sa-d">Début</label><input id="sa-d" name="debut" type="date" value="${esc((s?.debut || '').slice(0, 10))}" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="sa-f">Fin</label><input id="sa-f" name="fin" type="date" value="${esc((s?.fin || '').slice(0, 10))}" ${ro ? 'disabled' : ''}></div></div>
+      ${s && !ro ? `<label class="chk-l"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Saison active (décochez pour la retirer des listes : elle reste sur les commandes déjà faites)</label>` : ''}
+      <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>${ro ? 'Fermer' : 'Annuler'}</button>${ro ? '' : '<button class="btn" value="ok">Enregistrer</button>'}</div>`, async (f) => {
+      if (ro) return true;
+      if (f.debut.value && f.fin.value && f.fin.value < f.debut.value) throw new Error('La fin doit être après le début.');
+      const body = { libelle: f.libelle.value.trim(), debut: f.debut.value || null, fin: f.fin.value || null };
+      if (s) { await api('PUT', '/api/saisons/' + s.id, { ...body, active: f.active.checked, ...(s.version !== undefined ? { version: s.version } : {}) }); toast('Saison enregistrée.'); }
+      else {
+        const code = f.code.value.trim().toUpperCase();
+        if (!/^[A-Z0-9-]{2,20}$/.test(code)) throw new Error('Code : 2 à 20 caractères, lettres, chiffres ou tiret.');
+        await api('POST', '/api/saisons', { code, ...body, active: true }); toast(`Saison ${code} créée.`);
+      }
+      versCadres({ type: 'saisons-maj' }); route(); return true;
+    });
+  };
+  m.onclick = (e) => { if (e.target.closest('[data-sa=nouvelle]')) return form(null); const tr = e.target.closest('tr[data-id]'); if (tr) form(L.find((x) => x.id === +tr.dataset.id)); };
+};
+ECRANS.personnes = async (m) => {
+  let L;
+  try { L = await api('GET', '/api/rh/personnes'); } catch (x) { const v = pasEncore(x); if (v) { m.innerHTML = entete('Personnes', '') + v; return; } throw x; }
+  L = Array.isArray(L) ? L : L.personnes || [];
+  const cree = peut('rh.personnes', 'creer') || peut('paie.personnes', 'creer'), modif = peut('rh.personnes', 'modifier') || peut('paie.personnes', 'modifier');
+  m.innerHTML = entete('Personnes', `${L.filter((p) => p.actif).length} active(s) sur ${L.length}. Une personne = un matricule. Les ouvriers de l’atelier y sont reliés ; la paie (lot 9) partira de cette liste.`,
+    `<div class="row-f">${rechercheHtml('Matricule, nom, fonction…')}${cree ? '<button class="btn cta" data-pe="nouvelle">+ Nouvelle personne</button>' : ''}</div>`) +
+    '<label class="chk-l"><input type="checkbox" id="inactifs"> Afficher les personnes sorties (inactives)</label><div class="panneau" id="liste" style="overflow:auto"></div>';
+  const dess = () => {
+    const q = $('#recherche').value.trim().toLowerCase(), ina = $('#inactifs').checked;
+    const l = L.filter((p) => (ina || p.actif) && (!q || JSON.stringify([p.matricule, p.nom, p.prenom, p.fonction]).toLowerCase().includes(q)));
+    $('#liste').innerHTML = l.length ? `<table><thead><tr><th>Matricule</th><th>Nom</th><th>Prénom</th><th>Fonction</th><th>Entrée</th><th>État</th></tr></thead><tbody>
+      ${l.map((p) => `<tr class="cliquable ${p.actif ? '' : 'inactif-l'}" data-id="${p.id}"><td class="mono"><b>${esc(p.matricule)}</b></td><td>${esc(p.nom)}</td><td>${esc(p.prenom || '')}</td><td>${esc(p.fonction || '')}</td><td>${p.date_entree ? jour(p.date_entree) : '—'}</td><td>${p.actif ? '<span class="badge vig">Active</span>' : '<span class="badge anc">Inactive</span>'}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="vide">${L.length ? 'Aucune personne ne correspond.' : 'Aucune personne pour l’instant.' + (cree ? ' Cliquez sur « + Nouvelle personne ».' : '')}</div>`;
+  };
+  $('#recherche').oninput = dess; $('#inactifs').onchange = dess; dess();
+  const form = (p) => {
+    const ro = p ? !modif : !cree;
+    fenetre(`<h3>${p ? esc((p.prenom ? p.prenom + ' ' : '') + p.nom) : 'Nouvelle personne'}</h3><div class="msg err" hidden role="alert"></div>
+      <div class="grille2">
+        <div class="champ"><label for="pe-mat">Matricule *</label><input id="pe-mat" name="matricule" required maxlength="20" value="${esc(p?.matricule || '')}" placeholder="M0012" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="pe-fn">Fonction</label><input id="pe-fn" name="fonction" maxlength="80" value="${esc(p?.fonction || '')}" placeholder="Couturière, coupeur, infographiste…" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="pe-nom">Nom *</label><input id="pe-nom" name="nom" required maxlength="80" value="${esc(p?.nom || '')}" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="pe-pre">Prénom</label><input id="pe-pre" name="prenom" maxlength="80" value="${esc(p?.prenom || '')}" ${ro ? 'disabled' : ''}></div>
+        <div class="champ"><label for="pe-de">Date d’entrée</label><input id="pe-de" name="date_entree" type="date" value="${esc((p?.date_entree || '').slice(0, 10))}" ${ro ? 'disabled' : ''}></div></div>
+      ${p && !ro ? `<label class="chk-l"><input type="checkbox" name="actif" ${p.actif ? 'checked' : ''}> Personne active (décochez à la sortie : rien n’est supprimé)</label>` : ''}
+      <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>${ro ? 'Fermer' : 'Annuler'}</button>${ro ? '' : '<button class="btn" value="ok">Enregistrer</button>'}</div>`, async (f) => {
+      if (ro) return true;
+      const body = { matricule: f.matricule.value.trim(), nom: f.nom.value.trim(), prenom: f.prenom.value.trim(), fonction: f.fonction.value.trim(), date_entree: f.date_entree.value || null };
+      if (!body.matricule || !body.nom) throw new Error('Matricule et nom sont obligatoires.');
+      if (p) { await api('PUT', '/api/rh/personnes/' + p.id, { ...body, actif: f.actif.checked, ...(p.version !== undefined ? { version: p.version } : {}) }); toast('Personne enregistrée.'); }
+      else { await api('POST', '/api/rh/personnes', { ...body, actif: true }); toast(`Personne ${body.matricule} créée.`); }
+      route(); return true;
+    });
+  };
+  m.onclick = (e) => { if (e.target.closest('[data-pe=nouvelle]')) return form(null); const tr = e.target.closest('tr[data-id]'); if (tr) form(L.find((x) => x.id === +tr.dataset.id)); };
+};
+
+/* ================================================================ Parametres > Codes PIN tablettes
+   Reserve au Super administrateur (non delegable). Le PIN est hache : il s'ecrit, il ne se lit jamais. */
+let PINS_CIBLE = null;
+
+async function pagePins(m) {
+  if (!estSuperAdmin()) {
+    m.innerHTML = entete('Reserve a l administrateur', '') + '<div class="panneau"><div class="vide">La gestion des codes PIN est reservee au compte Super administrateur.</div></div>';
+    return;
+  }
+  let liste = [], journal = [];
+  try {
+    [liste, journal] = await Promise.all([api('GET', '/api/utilisateurs/pins'), api('GET', '/api/utilisateurs/pins/journal').catch(() => [])]);
+  } catch (x) {
+    m.innerHTML = entete('Codes PIN des tablettes', '') + `<div class="panneau"><div class="vide">${esc(x.message)}</div></div>`;
+    return;
+  }
+  const actifs = liste.filter((u) => u.pin_actif).length;
+  const bloques = liste.filter((u) => u.pin_verrouille).length;
+  const sansPin = liste.filter((u) => u.actif && !u.pin_actif).length;
+  const cible = PINS_CIBLE ? liste.find((u) => u.id === PINS_CIBLE) : null;
+  const dt = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const roles = (u) => (u.roles || []).map((r) => `<span class="badge">${esc(r)}</span>`).join(' ') || '—';
+
+  m.innerHTML = entete('Codes PIN des tablettes', 'Acces atelier : identifiant + 4 chiffres. Reserve au Super administrateur, non delegable, chaque operation est journalisee.')
+    + `<div class="panneau">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <div class="carte" style="flex:1;min-width:150px"><div class="mute small">PIN actifs</div><div style="font-size:26px;font-weight:700">${actifs}</div></div>
+        <div class="carte" style="flex:1;min-width:150px"><div class="mute small">Comptes actifs sans PIN</div><div style="font-size:26px;font-weight:700">${sansPin}</div></div>
+        <div class="carte" style="flex:1;min-width:150px"><div class="mute small">Verrouilles (5 echecs)</div><div style="font-size:26px;font-weight:700">${bloques}</div></div>
+      </div>
+      <div class="msg info" style="margin-bottom:14px">Regles : 4 chiffres, jamais affiche apres enregistrement (hachage). Cinq erreurs verrouillent la tablette pour ce compte, sans bloquer le mot de passe du PC. Retirer un PIN ferme les sessions atelier ouvertes.</div>
+      ${cible ? `<div class="carte" style="margin-bottom:14px;border:1px solid var(--accent,#2f6f4f)">
+        <h3 style="margin:0 0 4px">${cible.pin_actif ? 'Remplacer' : 'Definir'} le PIN de ${esc(cible.nom_complet)} <span class="mono small">(${esc(cible.identifiant)})</span></h3>
+        <div class="mute small" style="margin-bottom:8px">A communiquer a la personne : elle le saisit sur la tablette, il n apparait nulle part ensuite.</div>
+        <div class="champ"><label>Nouveau PIN (4 chiffres)</label><input id="pin1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" style="letter-spacing:6px;font-size:22px;max-width:180px"></div>
+        <div class="champ"><label>Confirmer le PIN</label><input id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" style="letter-spacing:6px;font-size:22px;max-width:180px"></div>
+        <div class="msg erreur" id="pin-err" hidden></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" id="pin-ok">Enregistrer</button>
+          <button class="btn sm" id="pin-annuler">Annuler</button>
+        </div></div>` : ''}
+      <table><thead><tr><th>Utilisateur</th><th>Roles</th><th>PIN tablette</th><th class="n">Echecs</th><th>Etat</th><th class="masque-mobile">Modifie le</th><th>Actions</th></tr></thead><tbody>
+      ${liste.map((u) => `<tr>
+        <td><b>${esc(u.nom_complet)}</b><br><span class="mono small mute">${esc(u.identifiant)}</span></td>
+        <td class="small">${roles(u)}</td>
+        <td>${u.pin_actif ? '<span class="badge vig">Defini</span>' : '<span class="badge anc">Aucun</span>'}</td>
+        <td class="n">${u.pin_echecs || 0}</td>
+        <td>${u.pin_verrouille ? '<span class="badge anc">Verrouille</span>' : (u.actif ? '<span class="badge">Actif</span>' : '<span class="badge">Compte inactif</span>')}</td>
+        <td class="masque-mobile small">${dt(u.pin_maj_le)}${u.pin_maj_par ? `<br><span class="mute">par ${esc(u.pin_maj_par)}</span>` : ''}</td>
+        <td class="small" style="white-space:nowrap">
+          <button class="btn sm" data-pin-def="${u.id}">${u.pin_actif ? 'Remplacer' : 'Definir'}</button>
+          ${u.pin_actif ? `<button class="btn sm" data-pin-ret="${u.id}">Retirer</button>` : ''}
+          ${(u.pin_verrouille || (u.pin_echecs || 0) > 0) ? `<button class="btn sm" data-pin-debl="${u.id}">Deverrouiller</button>` : ''}
+        </td></tr>`).join('')}
+      </tbody></table>
+      <h3 style="margin:22px 0 8px">Journal des operations PIN</h3>
+      ${journal.length ? `<table><thead><tr><th>Date</th><th>Operation</th><th>Compte vise</th><th>Par</th></tr></thead><tbody>
+        ${journal.map((j) => `<tr><td class="small">${dt(j.horodatage)}</td><td class="small">${esc({ pin_defini: 'PIN defini ou remplace', pin_retire: 'PIN retire', pin_deverrouille: 'PIN deverrouille' }[j.action] || j.action)}</td><td class="small">${esc(j.cible || j.entite_id || '')}</td><td class="small">${esc(j.par)}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="vide small">Aucune operation PIN enregistree.</div>'}
+    </div>`;
+
+  const cib = (id) => liste.find((u) => u.id === id);
+  m.querySelectorAll('[data-pin-def]').forEach((b) => b.onclick = () => { PINS_CIBLE = +b.dataset.pinDef; pagePins(m); });
+  m.querySelectorAll('[data-pin-ret]').forEach((b) => b.onclick = async () => {
+    const u = cib(+b.dataset.pinRet);
+    if (!confirm(`Retirer le PIN de ${u.nom_complet} ? La tablette refusera ce compte et ses sessions atelier seront fermees.`)) return;
+    try { await api('DELETE', `/api/utilisateurs/${u.id}/pin`); toast('PIN retire : ' + u.nom_complet); pagePins(m); }
+    catch (x) { toast(x.message, true); }
+  });
+  m.querySelectorAll('[data-pin-debl]').forEach((b) => b.onclick = async () => {
+    const u = cib(+b.dataset.pinDebl);
+    try { await api('POST', `/api/utilisateurs/${u.id}/pin/deverrouiller`, {}); toast('PIN deverrouille : ' + u.nom_complet); pagePins(m); }
+    catch (x) { toast(x.message, true); }
+  });
+  const ok = $('#pin-ok');
+  if (ok) {
+    $('#pin-annuler').onclick = () => { PINS_CIBLE = null; pagePins(m); };
+    ok.onclick = async () => {
+      const e = $('#pin-err'); e.hidden = true;
+      const a = $('#pin1').value.trim(), b = $('#pin2').value.trim();
+      if (!/^\d{4}$/.test(a)) { e.textContent = 'Le PIN doit comporter exactement 4 chiffres.'; e.hidden = false; return; }
+      if (a !== b) { e.textContent = 'Les deux saisies ne correspondent pas.'; e.hidden = false; return; }
+      if (/^(\d)\1{3}$/.test(a) || ['1234', '4321', '0000'].includes(a)) { e.textContent = 'Ce PIN est trop evident (suite ou repetition). Choisissez-en un autre.'; e.hidden = false; return; }
+      ok.disabled = true;
+      try { await api('POST', `/api/utilisateurs/${cible.id}/pin`, { pin: a }); toast('PIN enregistre pour ' + cible.nom_complet); PINS_CIBLE = null; pagePins(m); }
+      catch (x) { e.textContent = x.message; e.hidden = false; ok.disabled = false; }
+    };
+    const p1 = $('#pin1'); if (p1) p1.focus();
+  }
+}

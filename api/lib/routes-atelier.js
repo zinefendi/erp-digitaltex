@@ -69,7 +69,7 @@ module.exports = async function routesAtelier(app) {
 
   // ================================================================ OUVRIERS
   app.get('/api/prod/ouvriers', { preHandler: exige('production.taches', 'lire') }, async (req, reply) => {
-    const r = await pool.query('select id, nom, poste, actif, to_char(cree_le, \'YYYY-MM-DD\') cree_le from prod.ouvriers order by actif desc, nom');
+    const r = await pool.query('select id, nom, poste, actif, to_char(cree_le, \'YYYY-MM-DD\') cree_le from prod.ouvriers_effectifs order by actif desc, nom');
     return r.rows.map((x) => ({ ...x, id: Number(x.id) }));
   });
 
@@ -97,8 +97,9 @@ module.exports = async function routesAtelier(app) {
       body: { type: 'object', additionalProperties: false,
         properties: { nom: { type: 'string', minLength: 2, maxLength: 80 }, poste: { type: 'string', maxLength: 80 }, actif: { type: 'boolean' } } } },
   }, async (req, reply) => transaction(async (c) => {
-    const o = (await c.query('select * from prod.ouvriers where id = $1', [req.params.id])).rows[0];
+    const o = (await c.query('select * from prod.ouvriers where id = $1 for update', [req.params.id])).rows[0];
     if (!o) return erreur(reply, 404, 'introuvable', 'Ouvrier introuvable.');
+    if ((await c.query('select 1 from rh.ponts_atelier where ouvrier_id=$1',[o.id])).rowCount) return erreur(reply,409,'gere_par_rh','Cet ouvrier est géré par les affectations RH datées.');
     const nom = req.body.nom !== undefined ? txt(req.body.nom, 80) : o.nom;
     if (nom.length < 2) return erreur(reply, 400, 'nom_invalide', 'Le nom doit compter au moins 2 caractères.');
     await c.query('update prod.ouvriers set nom = $2, poste = $3, actif = $4, maj_le = now() where id = $1',
@@ -122,7 +123,7 @@ module.exports = async function routesAtelier(app) {
     const p = (await c.query('select id, etat from prod.of_parties where of_id = $1 and partie = $2', [of.id, req.body.partie])).rows[0];
     if (!p) return erreur(reply, 404, 'partie_introuvable', 'Partie inconnue.');
     if (p.etat === 'sans_objet') return erreur(reply, 400, 'partie_sans_objet', 'Cette partie est sans objet (produit sans marquage).');
-    const o = (await c.query('select id, nom, actif from prod.ouvriers where id = $1', [req.body.ouvrier_id])).rows[0];
+    const o = (await c.query('select id, nom, actif from prod.ouvriers_effectifs where id = $1', [req.body.ouvrier_id])).rows[0];
     if (!o) return erreur(reply, 404, 'ouvrier_introuvable', 'Ouvrier introuvable.');
     if (!o.actif) return erreur(reply, 400, 'ouvrier_inactif', 'Cet ouvrier est désactivé.');
     try {
@@ -167,7 +168,7 @@ module.exports = async function routesAtelier(app) {
     const p = (await c.query('select id, etat from prod.of_parties where of_id = $1 and partie = $2', [of.id, b.partie])).rows[0];
     if (!p) return erreur(reply, 404, 'partie_introuvable', 'Partie inconnue.');
     if (p.etat === 'sans_objet') return erreur(reply, 400, 'partie_sans_objet', 'Cette partie est sans objet (produit sans marquage).');
-    const o = (await c.query('select id, nom, actif from prod.ouvriers where id = $1', [b.ouvrier_id])).rows[0];
+    const o = (await c.query('select id, nom, actif from prod.ouvriers_effectifs where id = $1', [b.ouvrier_id])).rows[0];
     if (!o) return erreur(reply, 404, 'ouvrier_introuvable', 'Ouvrier introuvable.');
     if (!o.actif) return erreur(reply, 400, 'ouvrier_inactif', 'Cet ouvrier est désactivé.');
     const debut = new Date(b.debut);

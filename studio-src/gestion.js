@@ -8,6 +8,9 @@ import { ouvrirGrille, totalDetail, resumeDetail, sansResume, eclater } from './
 import { staffList, gset, nextNumber, peekNumber, ensureClient, clientSnap, orderTotal, advancesTotal, delivered, deliveryState, invoicesOf, invoicedLines, advanceUsed, paidOf, invoiceState, orderState, groupInvoiceLines, invoiceTotals, rid, r3, invOrderIds, lineOrderId, invBlIds, blInvoiced, blsToInvoice, invoiceGroups, groupTitle } from './gestion-core.js';
 
 const D = window.uniformDesktop;
+document.addEventListener('click', e => {
+  if (D?.erp && e.target.closest('[data-act="avalider"]')) { tab = 'orders'; selId = null; q = ''; flt = flt === 'attente_accord' ? '' : 'attente_accord'; render(); }
+});
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,8 +19,9 @@ const M = (v) => dt(v) + ' DT';
 
 let db = null, cat = null, G = null, CO = {};
 let tab = 'dash', selId = null, q = '', flt = '';
+let modClient = false; // 0.22.8 : la fiche client se modifie explicitement (bouton « Modifier client » puis « Enregistrer »)
 const ST = {
-  en_cours: ['En cours', 'b'], partielle: ['Livrée en partie', 'o'], livree: ['Livrée', 'g'], facturee: ['Facturée', 'v'], soldee: ['Soldée', 'g2'], annulee: ['Annulée', 'x'],
+  attente_accord: ['En attente accord client', 'o'], en_cours: ['En cours', 'b'], partielle: ['Livrée en partie', 'o'], livree: ['Livrée', 'g'], facturee: ['Facturée', 'v'], soldee: ['Soldée', 'g2'], annulee: ['Annulée', 'x'],
   payee: ['Payée', 'g2'], impayee: ['Non payée', 'r'], partielle_f: ['Payée en partie', 'o'], livre: ['Livré', 'g'], annule: ['Annulé', 'x'],
 };
 const chip = (k) => { const [l, c] = ST[k] || [k, 'b']; return `<span class="st st-${c}">${esc(l)}</span>`; };
@@ -112,7 +116,7 @@ function ordersView() {
   const L = db.orders.slice().sort((a, b) => String(b.date + b.number).localeCompare(String(a.date + a.number)))
     .filter((o) => !q || norm([o.number, o.clientPO, o.client.name].join(' ')).includes(norm(q))).filter((o) => !flt || orderState(db, o) === flt);
   const o = db.orders.find((x) => x.id === selId) || null;
-  return `<div class="split"><aside class="list"><div class="lh">${toolbar('Rechercher : n°, client, BC…', Object.entries(ST).slice(0, 6).map(([k, [l]]) => [k, l]))}<button class="btn sm" data-act="neworder">+ Commande</button></div>
+  return `<div class="split"><aside class="list"><div class="lh">${D.erp ? `<button class="btn sm ${flt === 'attente_accord' ? '' : 'ghost'}" data-act="avalider" title="Commandes terminées dans le Studio 3D, en attente de l’accord du client">À valider (${db.orders.filter((o) => o.status === 'attente_accord').length})</button>` : ''}${toolbar('Rechercher : n°, client, BC…', Object.entries(ST).slice(0, 7).map(([k, [l]]) => [k, l]))}<button class="btn sm" data-act="neworder">+ Commande</button></div>
     ${L.length ? L.map((x) => { const t = orderTotal(x), a = advancesTotal(x);
       return `<button class="li ${x.id === selId ? 'on' : ''}" data-sel="${x.id}"><div><b>${esc(x.number)}</b>${chip(orderState(db, x))}</div><div>${esc(x.client.name)}</div><small>${isoToFr(x.date)}${x.clientPO ? ' · BC ' + esc(x.clientPO) : ''} · ${M(t)}${a ? ' · avance ' + M(a) : ''}</small></button>`; }).join('') : '<p class="empty">Aucune commande.<br><small>Les commandes créées dans le studio (Fiches PDF) apparaissent ici.</small></p>'}</aside>
     <section class="detail">${o ? orderDetail(o) : '<p class="empty">Sélectionnez une commande.</p>'}</section></div>`;
@@ -128,9 +132,12 @@ function orderDetail(o) {
       <td class="n"><input type="number" min="0" step="0.001" data-ol="${i}" data-k="pu" value="${puHTo(l)}" ${locked ? 'disabled' : ''}></td>
       <td class="n b">${dt((+l.qty || 0) * puHTo(l))}</td><td class="n mute">${l.service ? '—' : (del[l.id] || 0)}</td><td class="n mute">${inv[l.id] || 0}</td>
       <td>${locked || st ? '' : `<button class="ib" data-oldel="${i}" title="Supprimer la ligne">✕</button>`}</td></tr>`; }).join('');
-  return `<div class="dh"><div><h2>Commande ${esc(o.number)}</h2>${chip(st)} <span class="mute">Livraison : ${ds.done}/${ds.tot} pièces</span></div>
-    <div class="row">${locked ? '' : `<button class="btn" data-act="newbl" ${ds.state === 'done' || ds.state === 'none' ? 'disabled' : ''}>+ Bon de livraison</button><button class="btn" data-act="newinv">+ Facture</button><button class="btn ghost" data-act="fichejoin">Joindre une fiche technique</button>`}<button class="btn ghost" data-act="ficheopen">Fiche technique</button>
+  const att = st === 'attente_accord', sid = o.studio_commande_id || (o.origine && o.origine.type === 'studio' && o.origine.id) || null;
+  return `<div class="dh"><div><h2>Commande ${esc(o.number)}</h2>${chip(st)} <span class="mute">Livraison : ${ds.done}/${ds.tot} pièces</span>${o.saison ? ` <span class="tag">${esc(o.saison.code || o.saison)}</span>` : ''}</div>
+    <div class="row">${D.erp && att ? '<button class="btn" data-act="validerstudio">Valider la commande (accord du client reçu)</button>' : ''}${D.erp && sid ? `<button class="btn ghost" data-act="ouvrirstudio" data-sid="${esc(sid)}">Ouvrir dans Studio 3D</button>` : ''}${D.erp && sid ? '<button class="btn ghost" data-act="pdftech" data-k="FC" title="Fiche commerciale, avec prix">PDF FC</button><button class="btn ghost" data-act="pdftech" data-k="FF" title="Fiche de fabrication, sans prix">PDF FF</button>' : ''}${locked ? '' : `<button class="btn" data-act="newbl" ${ds.state === 'done' || ds.state === 'none' || att ? 'disabled' : ''} ${att ? 'title="Validez d’abord la commande (accord du client)"' : ''}>+ Bon de livraison</button><button class="btn" data-act="newinv" ${att ? 'disabled title="Validez d’abord la commande (accord du client)"' : ''}>+ Facture</button><button class="btn ghost" data-act="fichejoin">Joindre une fiche technique</button>`}<button class="btn ghost" data-act="ficheopen">Fiche technique</button>
     <button class="btn ghost" data-act="${locked ? 'reopen' : 'cancelorder'}">${locked ? 'Rétablir' : 'Annuler la commande'}</button></div></div>
+    ${att ? '<style>.dh [data-erp-of]{display:none}</style>' : ''}
+    ${att ? '<p class="warn" style="margin:8px 0;padding:9px 11px;border-radius:10px;background:#fff6e0;color:#6b4b00;border:1px solid #f0d28a">Commande terminée dans le Studio 3D : elle attend l’accord du client. Après l’accord, cliquez sur « Valider la commande » ; la production pourra ensuite être lancée.</p>' : ''}
     <div class="g4">
       <label>Client<input data-of="client" value="${esc(o.client.name)}" list="cl" autocomplete="off" ${locked ? 'disabled' : ''}><datalist id="cl">${db.clients.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
       <label>N° bon de commande client<input data-of="clientPO" value="${esc(o.clientPO || '')}" ${locked ? 'disabled' : ''}></label>
@@ -193,17 +200,31 @@ function invoiceDetail(i) {
 /* ---- clients */
 function clientsView() {
   const L = db.clients.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).filter((c) => !q || norm([c.name, c.contact, c.city, c.mf, c.phone].join(' ')).includes(norm(q)));
-  const c = db.clients.find((x) => x.id === selId);
+  const c = db.clients.find((x) => x.id === selId) || (selId === 'nouveau' ? { id: 'nouveau', name: '', groupe: '', contact: '', phone: '', email: '', mf: '', rc: '', address: '', city: '', pays: 'Tunisie', liv_address: '', liv_city: '', type_client: 'local', devise: 'DT', fodec: 'oui', doc_facture: 'siege', doc_bl: 'livraison' } : null);
   const bal = (c) => { const inv = db.invoices.filter((i) => i.status !== 'annulee' && i.client.id === c.id && cur(i) === 'DT'); return r3(inv.reduce((s, i) => s + Math.max(0, invoiceTotals(i).net - paidOf(i)), 0)); };
-  const f = (k, l, w2) => `<label class="${w2 ? 'w2' : ''}">${l}<input data-cf="${k}" value="${esc(c[k] || '')}"></label>`;
+  const f = (k, l, w2) => `<label class="${w2 ? 'w2' : ''}">${l}<input data-cf="${k}" value="${esc(c[k] || '')}" ${modClient ? '' : 'disabled'}></label>`;
+  const sel = (k, l, opts) => `<label>${l}<select data-cf="${k}" ${modClient ? '' : 'disabled'}>${opts.map(([v, txt]) => `<option value="${esc(v)}" ${String(c[k] || '') === v ? 'selected' : ''}>${esc(txt)}</option>`).join('')}</select></label>`;
   return `<div class="split"><aside class="list"><div class="lh">${toolbar('Rechercher un client…')}<button class="btn sm" data-act="newclient">+ Client</button></div>
     ${L.length ? L.map((x) => { const b = bal(x); return `<button class="li ${x.id === selId ? 'on' : ''}" data-sel="${x.id}"><div><b>${esc(x.name)}</b>${b ? `<span class="st st-r">${M(b)}</span>` : ''}</div><small>${esc([x.contact, x.city, x.phone].filter(Boolean).join(' · ') || '—')}</small></button>`; }).join('') : '<p class="empty">Aucun client.</p>'}</aside>
-    <section class="detail">${c ? `<div class="dh"><div><h2>${esc(c.name)}</h2>${bal(c) ? `<span class="st st-r">Reste à encaisser ${M(bal(c))}</span>` : '<span class="st st-g2">À jour</span>'}</div><div class="row"><button class="btn ghost" data-act="delclient">Supprimer</button></div></div>
-      <div class="g2">${f('name', 'Raison sociale / nom', true)}${f('contact', 'Contact')}${f('phone', 'Téléphone')}${f('email', 'E-mail')}${f('mf', 'Matricule fiscal')}${f('address', 'Adresse', true)}${f('city', 'Code postal et ville')}</div>
-      <p class="hint">Les modifications sont enregistrées automatiquement et utilisées pour les prochains BL et factures (les documents déjà émis ne changent pas).</p>
+    <section class="detail">${c ? `<div class="dh"><div><h2>${c.id === 'nouveau' ? 'Nouveau client' : esc(c.name)}</h2>${c.id !== 'nouveau' ? (bal(c) ? `<span class="st st-r">Reste à encaisser ${M(bal(c))}</span>` : '<span class="st st-g2">À jour</span>') : ''}</div><div class="row">${modClient ? `<button class="btn" data-act="saveclient">Enregistrer</button><button class="btn ghost" data-act="annulerclient">Annuler</button>` : `<button class="btn" data-act="modclient">Modifier client</button>`}${c.id === 'nouveau' ? '' : '<button class="btn ghost" data-act="delclient">Supprimer</button>'}</div></div>${modClient ? '' : '<p class="hint" style="margin:2px 0 6px">Cliquez sur « Modifier client » pour changer les informations, puis « Enregistrer ».</p>'}
+      <div class="g2">${f('name', 'Raison sociale / nom', true)}${f('groupe', 'Groupe / maison mère')}${sel('type_client', 'Type de client', [['local', 'Local (dinars)'], ['export', 'Client export (facture en devise)']])}${sel('devise', 'Devise de facturation', [['DT', 'DT — dinars'], ['EUR', 'EUR — euros'], ['USD', 'USD — dollars']])}${sel('fodec', 'FODEC', [['oui', 'Soumis au FODEC'], ['non', 'Non soumis']])}${f('mf', 'Matricule fiscal (Code TVA)')}${f('rc', 'Registre de commerce')}${f('contact', 'Contact')}${f('phone', 'Téléphone')}${f('email', 'E-mail')}</div>
+      <h3>Adresse du siège social</h3>
+      <div class="g2">${f('address', 'Adresse du siège social', true)}${f('city', 'Code postal et ville')}${f('pays', 'Pays')}</div>
+      <h3>Adresse de livraison</h3>
+      <div class="g2">${f('liv_address', 'Adresse de livraison', true)}${f('liv_city', 'Code postal et ville')}</div>
+      <div class="row" style="margin:6px 0 2px"><button class="btn ghost sm" data-act="copieradr">Même adresse que le siège social</button></div>
+      ${c.id === 'nouveau' ? '' : `<h3>Adresse imprimée sur les documents</h3>
+      <table class="t adr-doc"><thead><tr><th>Document</th><th class="c">Siège social</th><th class="c">Livraison</th></tr></thead><tbody>
+        ${[['facture', 'Facture', 'siege'], ['bl', 'Bon de livraison (BL)', 'livraison']].map(([k, l, def]) => { const v = c['doc_' + k] || def; return `<tr><td><b>${l}</b></td>
+          <td class="c"><input type="checkbox" data-adoc="${k}" data-adr="siege" ${v === 'siege' || v === 'les_deux' ? 'checked' : ''} aria-label="${l} : siège social"></td>
+          <td class="c"><input type="checkbox" data-adoc="${k}" data-adr="livraison" ${v === 'livraison' || v === 'les_deux' ? 'checked' : ''} aria-label="${l} : livraison"></td></tr>`; }).join('')}</tbody></table>
+      <p class="hint">Cochez une ou deux cases par document. Sans adresse de livraison saisie, c’est l’adresse du siège social qui est imprimée.</p>
+      <h3>Patente</h3>
+      <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${c.patente && c.patente.id ? `<button class="btn ghost sm" data-scan="${esc(c.patente.id)}" title="Ouvrir le scan">📄 ${esc(c.patente.nom || 'Patente')}</button><button class="btn ghost sm" data-act="patente">Remplacer</button><button class="btn ghost sm" data-act="patentedel">Retirer</button>` : `<span class="mute">Aucun scan.</span><button class="btn sm" data-act="patente">Joindre le scan de la patente</button>`}</div>
+      <p class="hint">PDF, JPEG ou PNG. Cliquez sur « Enregistrer » en haut de la fiche pour valider vos modifications : elles sont utilisées pour les prochains BL et factures (les documents déjà émis ne changent pas).</p>
       <h3>Historique</h3><table class="t"><thead><tr><th>Date</th><th>Document</th><th>Statut</th><th class="n">Montant</th></tr></thead><tbody>
       ${[...db.orders.filter((o) => o.client.id === c.id).map((o) => [o.date, `Commande ${o.number}`, chip(orderState(db, o)), orderTotal(o), 'orders:' + o.id]), ...db.invoices.filter((i) => i.client.id === c.id).map((i) => [i.date, `Facture ${i.number}`, i.status === 'annulee' ? chip('annulee') : invChip(i), invoiceTotals(i).net, 'invoices:' + i.id])]
-        .sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([d, l, s, m, go]) => `<tr data-open="${go}"><td>${isoToFr(d)}</td><td><b>${esc(l)}</b></td><td>${s}</td><td class="n">${M(m)}</td></tr>`).join('') || '<tr><td colspan="4" class="mute">Aucun document.</td></tr>'}</tbody></table>` : '<p class="empty">Sélectionnez un client.</p>'}</section></div>`;
+        .sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([d, l, s, m, go]) => `<tr data-open="${go}"><td>${isoToFr(d)}</td><td><b>${esc(l)}</b></td><td>${s}</td><td class="n">${M(m)}</td></tr>`).join('') || '<tr><td colspan="4" class="mute">Aucun document.</td></tr>'}</tbody></table>`}` : '<p class="empty">Sélectionnez un client.</p>'}</section></div>`;
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -214,6 +235,47 @@ const put = async (col, rec) => {
   if (r && Array.isArray(r.alertes_stock) && r.alertes_stock.length) alert('Attention : stock produits finis insuffisant.\n\n' + r.alertes_stock.map((a) => `${a.reference}${a.taille ? ' ' + a.taille : ''}${a.couleur ? ' ' + a.couleur : ''} : livré ${a.livre}, stock ${a.stock_avant} → ${a.stock_apres}`).join('\n') + '\n\nLe BL est enregistré ; le stock négatif est à régulariser (Stock PF).');
   return r;
 };
+// 0.20.0 : validation d'une commande venue du Studio (accord du client reçu) — POST /api/commandes/:id/valider-studio
+async function apiErp(method, url, body) {
+  let r; try { r = await fetch(url, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+  catch (_) { const er = new Error('Serveur injoignable : vérifiez la connexion puis recommencez.'); er.code = 'reseau'; throw er; }
+  if (r.ok && /text\/html/.test(r.headers.get('content-type') || '')) { const er = new Error('Fonction pas encore disponible sur le serveur.'); er.statut = 404; er.code = 'introuvable_route'; throw er; }
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 404 && /Adresse inconnue/.test(d.message || '')) d.message = 'Fonction pas encore disponible sur le serveur (mise à jour en cours).';
+  if (!r.ok) { const er = new Error(d.message || (r.status === 404 ? 'Fonction pas encore disponible sur le serveur.' : 'Erreur du serveur (' + r.status + ')')); er.statut = r.status; er.code = d.erreur || d.code || ''; er.donnees = d; throw er; }
+  return d;
+}
+const relire = async () => { if (D._rafraichir) await D._rafraichir(); db = await D.db.get(); render(true); };
+async function validerStudio(o, confirmerPerte = false) {
+  if (!confirmerPerte && !confirm(`Valider la commande ${o.number} ?\n\nÀ faire seulement après l’accord du client. Les fiches techniques deviennent « Validées » ; la production peut ensuite être lancée.`)) return;
+  try {
+    busy('Validation de la commande…');
+    // 0.21.0 : la version est obligatoire ; une commande lue sans version est relue avant l'envoi
+    if (o.version === undefined || o.version === null) { await relire(); o = db.orders.find((x) => x.id === o.id) || o; }
+    if (o.version === undefined || o.version === null) { busy(); toast('Numéro de version de la commande manquant : rechargez la commande puis recommencez.', true); return; }
+    await apiErp('POST', `/api/commandes/${encodeURIComponent(o.id)}/valider-studio`, { version: o.version, ...(confirmerPerte ? { confirmer_perte: true } : {}) });
+    busy(); await relire(); toast(`Commande ${o.number} validée : elle est en cours. « Lancer la production » est disponible.`);
+    window.parent.postMessage({ erp: true, type: 'donnees-modifiees', module: 'commercial' }, location.origin);
+  } catch (er) {
+    busy();
+    if (er.code === 'vente_a_perte') {
+      const L = (er.donnees && er.donnees.lignes) || [];
+      const det = [...new Set(L.map((x) => `${x.ref || ''} : prix HT ${x.pu_ht_dt} DT < revient ${x.pri} DT`))].slice(0, 8).join(' · ');
+      const r = await ask({ title: 'Vente à perte', text: er.message + (det ? ' ' + det : ''), fields: [{ k: 'ok', label: 'Je confirme la vente à perte (tracé)', type: 'check' }], okLabel: 'Valider quand même' });
+      if (r && r.ok) return validerStudio(o, true); return;
+    }
+    if (er.code === 'conflit_version' || er.code === 'version_obligatoire') { toast('La commande a changé entre-temps : elle est rafraîchie, recommencez.', true); await relire(); return; }
+    if (er.code === 'pas_en_attente') { toast(er.message, true); await relire(); return; }
+    toast(er.message, true);
+  }
+}
+// 0.20.0 : le Studio demande « Nouveau client » → la coquille ouvre cet onglet Clients et envoie 'nouveau-client'
+if (D?.erp) window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data || !e.data.erp || e.data.type !== 'nouveau-client') return;
+  if (e.data.jeton && e.data.jeton === window.__jetonClient) return; window.__jetonClient = e.data.jeton;
+  const go = () => { tab = 'clients'; selId = null; q = ''; flt = ''; render(); act('newclient'); };
+  if (db) go(); else { const t0 = setInterval(() => { if (db) { clearInterval(t0); go(); } }, 200); setTimeout(() => clearInterval(t0), 15000); }
+});
 async function saveOrder(o, rerender = true) { o.total = orderTotal(o); await put('orders', o); if (rerender) render(true); }
 
 document.addEventListener('click', async (ev) => {
@@ -223,7 +285,7 @@ document.addEventListener('click', async (ev) => {
     if (d.tab) { tab = d.tab; selId = null; q = ''; flt = ''; render(); return; }
     if (d.go) { tab = d.go; selId = null; q = ''; flt = ''; render(); return; }
     if (d.open) { const [tb, id] = d.open.split(':'); tab = tb; selId = id; q = ''; flt = ''; render(); return; }
-    if (d.sel) { selId = d.sel; render(true); return; }
+    if (d.sel) { selId = d.sel; modClient = false; render(true); return; }
     if (d.advpct) { const o = curOrder(); $('#advamt').value = r3(Math.max(0, orderTotal(o) * (+d.advpct) / 100 - (+d.advpct === 100 ? advancesTotal(o) : 0))); return; }
     if (d.oldel !== undefined) { const o = curOrder(), l = o.lines[+d.oldel], del = delivered(db, o); if (del[l.id]) return toast('Cette ligne est déjà livrée (BL) : elle ne peut pas être supprimée.', true); if (!confirm(`Supprimer la ligne « ${l.designation} » ?`)) return; o.lines.splice(+d.oldel, 1); await saveOrder(o); return; }
     if (d.advdel !== undefined) { const o = curOrder(), a = o.advances[+d.advdel]; if (!confirm(`Supprimer l’avance de ${M(a.amount)} du ${isoToFr(a.date)} ?`)) return; o.advances.splice(+d.advdel, 1); await saveOrder(o); return; }
@@ -265,7 +327,15 @@ document.addEventListener('change', async (ev) => {
       if (v > max) { toast(`${max} au plus pour cette ligne (commande : ${ol ? ol.qty : '?'}, déjà livré par d’autres BL : ${ol ? ol.qty - max : 0}).`, true); t.value = l.qty; return; }
       await put('bls', { ...b, lines: b.lines.map((x, k) => (k === +d.bll ? { ...x, qty: v } : x)) }); render(true); toast('Quantité du BL modifiée.'); return;
     }
-    if (d.cf) { const c = db.clients.find((x) => x.id === selId); c[d.cf] = t.value.trim(); if (d.cf === 'name' && !c.name) return toast('Le nom est obligatoire.', true); await put('clients', c); render(true); return; }
+    if (d.adoc) {
+      const c = db.clients.find((x) => x.id === selId), k = d.adoc;
+      const s = $(`[data-adoc="${k}"][data-adr="siege"]`).checked, l = $(`[data-adoc="${k}"][data-adr="livraison"]`).checked;
+      if (!s && !l) { t.checked = true; return toast('Gardez au moins une adresse pour ce document.', true); }
+      c['doc_' + k] = s && l ? 'les_deux' : l ? 'livraison' : 'siege';
+      await put('clients', c); render(true); toast('Choix enregistré.'); return;
+    }
+    if (d.cf === 'type_client') { const dv = document.querySelector('[data-cf="devise"]'); if (dv) { const exp = t.value === 'export'; dv.disabled = !exp; if (!exp) dv.value = 'DT'; } return; }
+    if (d.cf) return; // 0.22.8 : les champs de la fiche client s'enregistrent avec le bouton « Enregistrer » (plus d'écriture silencieuse à la sortie du champ)
   } catch (e) { toast(e.message, true); }
 });
 
@@ -312,6 +382,9 @@ async function act(k, btn) {
     if (!confirm(`Annuler la commande ${o.number} ? Elle reste dans l’historique (numéro conservé).`)) return; o.status = 'annulee'; await saveOrder(o);
   }
   else if (k === 'reopen' && o) { o.status = 'en_cours'; await saveOrder(o); }
+  else if (k === 'validerstudio' && o) await validerStudio(o);
+  else if (k === 'ouvrirstudio' && o) window.parent.postMessage({ erp: true, type: 'ouvrir-studio-commande', id: +btn.dataset.sid }, location.origin);
+  else if (k === 'pdftech' && o) { const w = window.open(`/api/commandes/${encodeURIComponent(o.id)}/fiches.pdf?type=${btn.dataset.k}`, '_blank'); if (!w) toast('Autorisez les fenêtres pour ouvrir le PDF.', true); }
   else if (k === 'newbl' && o) await newBL(o);
   else if (k === 'newinv' && o) await newInvoice(o, null);
   else if (k === 'blpdf') { const b = db.bls.find((x) => x.id === selId); await pdfBL(b); }
@@ -330,8 +403,29 @@ async function act(k, btn) {
     await put('invoices', i); render(true); toast('Règlement enregistré.');
   }
   else if (k === 'freeinv') await newInvoice(null, null);
-  else if (k === 'newclient') { const r = await ask({ title: 'Nouveau client', fields: [{ k: 'name', label: 'Raison sociale / nom' }, { k: 'contact', label: 'Contact' }, { k: 'phone', label: 'Téléphone' }, { k: 'mf', label: 'Matricule fiscal' }, { k: 'type_client', label: 'Type de client', type: 'select', value: 'local', options: [['local', 'Local (dinars)'], ['export', 'Export (facture en devise)']] }, { k: 'devise', label: 'Devise (si Export)', type: 'select', value: 'DT', options: [['DT', 'DT — dinars'], ['EUR', 'EUR — euros'], ['USD', 'USD — dollars']] }] }); if (!r || !r.name.trim()) return; if (db.clients.some((c) => norm(c.name) === norm(r.name))) return toast('Ce client existe déjà.', true); const c = await put('clients', { ...r, name: r.name.trim(), address: '', city: '', email: '', type_client: r.type_client === 'export' ? 'export' : 'local', devise: r.devise || 'DT' }); tab = 'clients'; selId = c.id; render(); }
-  else if (k === 'delclient') { const c = db.clients.find((x) => x.id === selId); if (db.orders.some((o) => o.client.id === c.id) || db.invoices.some((i) => i.client.id === c.id)) return toast('Ce client a des commandes ou des factures : il ne peut pas être supprimé.', true); if (!confirm(`Supprimer le client « ${c.name} » ?`)) return; await D.db.del('clients', c.id); db = await D.db.get(); selId = null; render(); }
+  else if (k === 'newclient') { modClient = true; selId = 'nouveau'; render(); const n = document.querySelector('[data-cf="name"]'); if (n) n.focus(); return; }
+  else if (k === 'copieradr') { const c = db.clients.find((x) => x.id === selId); if (!c) return; c.liv_address = c.address || ''; c.liv_city = c.city || ''; await put('clients', c); render(true); toast('Adresse de livraison = adresse du siège social.'); }
+  else if (k === 'patente') {
+    const c = db.clients.find((x) => x.id === selId);
+    if (!D.fichiers) return toast('Envoi de fichiers disponible dans l’ERP web.', true);
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,image/jpeg,image/png';
+    inp.onchange = async () => { const fi = inp.files[0]; if (!fi) return; try { busy('Envoi du scan de la patente…'); const r = await D.fichiers.envoyer('patente', 'client', c.id, fi); c.patente = { id: r.id, nom: r.nom }; await put('clients', c); busy(false); render(true); toast('Scan de la patente joint.'); } catch (e) { busy(false); toast(e.message, true); } };
+    inp.click();
+  }
+  else if (k === 'patentedel') { const c = db.clients.find((x) => x.id === selId); if (!confirm('Retirer le scan de la patente de ce client ?')) return; delete c.patente; await put('clients', c); render(true); toast('Scan retiré.'); }
+  else if (k === 'modclient') { modClient = true; render(); const n = document.querySelector('[data-cf="name"]'); if (n) n.focus(); return; }
+  else if (k === 'annulerclient') { modClient = false; if (selId === 'nouveau') selId = null; render(); return; }
+  else if (k === 'saveclient') { const c = selId === 'nouveau' ? { type_client: 'local', devise: 'DT', fodec: 'oui', pays: 'Tunisie' } : db.clients.find((x) => x.id === selId); if (!c) return; document.querySelectorAll('[data-cf]').forEach((i) => { c[i.dataset.cf] = i.value.trim(); }); if (!c.name) return toast('Le nom est obligatoire.', true); if (selId === 'nouveau' && db.clients.some((x) => norm(x.name) === norm(c.name))) return toast('Ce client existe déjà.', true); if (c.type_client !== 'export') c.devise = 'DT'; const r = await put('clients', c); modClient = false; if (selId === 'nouveau') { selId = (r && r.id) || null; if (D?.erp) window.parent.postMessage({ erp: true, type: 'client-cree', client_id: selId }, location.origin); } render(true); toast('Client enregistré.'); }
+  else if (k === 'delclient') {
+    const c = db.clients.find((x) => x.id === selId); if (!c) return;
+    const use = db.orders.some((o) => o.client && o.client.id === c.id) || db.invoices.some((i) => i.client && i.client.id === c.id);
+    const q = use ? `Ce client a des commandes ou des factures : il sera ARCHIVÉ avec tous ses documents et retiré des listes. Continuer ?` : `Supprimer définitivement le client « ${c.name} » ? Aucun document ne lui est rattaché.`;
+    if (!confirm(q)) return;
+    let r; try { r = await D.db.del('clients', c.id); } catch (e) { return toast(e.message || 'Suppression impossible.', true); }
+    db = await D.db.get(); selId = null; render();
+    if (r && r.archive) toast('Ce client avait des documents : il a été archivé avec eux et retiré des listes.');
+    else toast('Client supprimé.');
+  }
 }
 
 async function newBL(o) {
@@ -503,12 +597,12 @@ const blEditable = (b) => b && b.status !== 'annule' && !db.invoices.some((i) =>
 const codeClient = (c) => { const x = db.clients.find((y) => y.id === (c && c.id)); return (x && (x.code || '')) || ''; };
 async function pdfFacture(i) {
   busy('Préparation de la facture…');
-  try { const bytes = await buildDocDT(dataFacture(i, { clientCode: codeClient(i.client) })); busy(false); await D.docs.save('factures', `${i.number} - ${i.client.name}`, bytes); }
+  try { const bytes = await buildDocDT(dataFacture(i, { clientCode: codeClient(i.client), client: db.clients.find((x) => x.id === i.client?.id) })); busy(false); await D.docs.save('factures', `${i.number} - ${i.client.name}`, bytes); }
   finally { busy(false); }
 }
 async function pdfBL(b) {
   busy('Préparation du BL…');
-  try { const o = db.orders.find((x) => x.id === b.orderId); const bytes = await buildDocDT(dataBL(b, o, G, { clientCode: codeClient(b.client) })); busy(false); await D.docs.save('bl', `${b.number} - ${b.client.name}`, bytes); }
+  try { const o = db.orders.find((x) => x.id === b.orderId); const bytes = await buildDocDT(dataBL(b, o, G, { clientCode: codeClient(b.client), client: db.clients.find((x) => x.id === b.client?.id) })); busy(false); await D.docs.save('bl', `${b.number} - ${b.client.name}`, bytes); }
   finally { busy(false); }
 }
 // quantités par taille d'une ligne de facture issue de la commande (plafond : commandé − facturé sur les autres factures)

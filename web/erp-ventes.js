@@ -158,9 +158,9 @@ async function formDevisPro(type, x, clients, produits) {
       ${x.origine_num ? `<span>Issu de</span><b class="mono">${esc(x.origine_num)}</b>` : ''}${(x.suites || []).length ? `<span>Proforma</span><b class="mono">${x.suites.map((s) => esc(s.numero)).join(', ')}</b>` : ''}
       ${x.commande_num ? `<span>Commande</span><b class="mono">${esc(x.commande_num)}</b>` : ''}${x.motif ? `<span>Motif</span><b>${esc(x.motif)}</b>` : ''}${x.vente_perte ? '<span>Contrôle</span><b class="rouge">Vente à perte confirmée</b>' : ''}</div>` : ''}
     <div class="grille2">
-      <div class="champ" style="grid-column:1/-1"><label for="vd-cl">Client *</label><select id="vd-cl" name="client" required ${dis || (x?.origine_id ? 'disabled' : '')}><option value="">— Choisir —</option>
-        ${clients.map((c) => `<option value="${esc(c.id)}" ${c.id === x?.client_id ? 'selected' : ''}>${esc(c.name)}${c.type_client === 'export' ? ` · Export ${esc(c.devise || '')}` : ''}${c.mf ? ' · MF ' + esc(c.mf) : ''}</option>`).join('')}</select>
-        ${clients.length ? '' : '<span class="aide">Créez d’abord le client dans Commercial › Clients.</span>'}</div>
+      <div class="champ" style="grid-column:1/-1"><label for="vd-cl">Client *</label><input id="vd-cl" name="client" list="vd-cl-l" required autocomplete="off" placeholder="Tapez le nom du client…" value="${esc((clients.find((c) => c.id === x?.client_id) || {}).name || '')}" ${dis || (x?.origine_id ? 'disabled' : '')}>
+        <datalist id="vd-cl-l">${clients.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr')).map((c) => `<option value="${esc(c.name)}">${c.type_client === 'export' ? 'Client export · ' + esc(c.devise || 'EUR') : 'Local (DT)'}${c.mf ? ' · MF ' + esc(c.mf) : ''}</option>`).join('')}</datalist>
+        ${clients.length ? '<span class="aide" id="vd-cl-aide">Tapez les premières lettres du nom : les choix s’affichent (liste alphabétique), cliquez sur le bon client.</span>' : '<span class="aide">Créez d’abord le client dans Commercial › Clients.</span>'}</div>
       <div class="champ"><label for="vd-date">Date</label><input type="date" id="vd-date" name="date" value="${x?.date || iso()}" ${dis}></div>
       <div class="champ"><label for="vd-val">Valable jusqu’au</label><input type="date" id="vd-val" name="validite" value="${x?.validite || ''}" ${dis}><span class="aide">Vide = 30 jours.</span></div>
       <div class="champ"><label for="vd-ref">Référence du client (demande, appel d’offres…)</label><input id="vd-ref" name="ref_client" maxlength="80" value="${esc(x?.ref_client || '')}" ${dis}></div>
@@ -229,7 +229,7 @@ async function formDevisPro(type, x, clients, produits) {
   }
   z.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'vd-cl') { cl = clients.find((c) => c.id === t.value) || null; if (estExport() && !$('#vd-lg').dataset.touche) $('#vd-lg').value = 'en'; dessL(); dessExp(); }
+    if (t.id === 'vd-cl') { const nz = (x2) => String(x2 || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); cl = clients.find((c) => nz(c.name) === nz(t.value)) || null; const ai = $('#vd-cl-aide'); if (ai) ai.textContent = !t.value.trim() ? 'Tapez les premières lettres du nom : les choix s’affichent (liste alphabétique), cliquez sur le bon client.' : cl ? `Choisi : ${cl.name} — ${cl.type_client === 'export' ? 'Client export · ' + (cl.devise || 'EUR') : 'Local (DT)'}` : 'Aucun client ne porte exactement ce nom : corrigez ou complétez la saisie.'; if (estExport() && !$('#vd-lg').dataset.touche) $('#vd-lg').value = 'en'; dessL(); dessExp(); }
     if (t.id === 'vd-lg') t.dataset.touche = '1';
     if (t.dataset.c === 'produit' && t.dataset.l !== undefined) {
       const l = lignes[+t.dataset.l], p = pf(String(t.value).trim().toUpperCase());
@@ -389,7 +389,10 @@ function nouvelAvoir(G) {
   const facs = (G.invoices || []).filter((f) => f.status !== 'annulee' && f.number).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   let C = null, DET = {};
   grandeFenetre(`<h3>Nouvel avoir</h3><div class="msg err" hidden role="alert"></div>
-    <div class="grille2"><div class="champ" style="grid-column:1/-1"><label for="av-f">Facture d’origine *</label><select id="av-f" name="facture" required><option value="">— Choisir —</option>
+    <div class="grille2"><div class="champ" style="grid-column:1/-1"><label for="av-cl">Client *</label><input id="av-cl" name="avcl" list="av-cl-l" autocomplete="off" placeholder="Tapez le nom du client pour retrouver ses factures…" required>
+      <datalist id="av-cl-l">${[...facs.reduce((m, f) => { const c = f.client || {}; const k = c.id || c.name || ''; if (k && !m.has(k)) m.set(k, c); return m; }, new Map()).values()].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr')).map((c) => `<option value="${esc(c.name)}"></option>`).join('')}</datalist>
+      <span class="aide" id="av-cl-aide">Tapez les premières lettres du nom du client : ses factures s’affichent, les plus récentes en premier.</span></div>
+      <div class="champ" style="grid-column:1/-1"><label for="av-f">Facture d’origine *</label><select id="av-f" name="facture" required disabled><option value="">— Choisissez d’abord le client —</option>
       ${facs.map((f) => `<option value="${esc(f.id)}">${esc(f.number)} · ${jour(f.date)} · ${esc(f.client?.name || '')}</option>`).join('')}</select></div>
       <div class="champ"><label for="av-d">Date de l’avoir</label><input type="date" id="av-d" name="date" value="${iso()}"></div>
       <div class="champ"><label for="av-m">Motif * (retour, erreur de prix, remise…)</label><input id="av-m" name="motif" required maxlength="300"></div></div>
@@ -406,6 +409,19 @@ function nouvelAvoir(G) {
     toast(`Avoir ${r.numero} établi (${md(r.net, r.devise)})${r.a_rembourser > 0 ? ` — ${md(r.a_rembourser, r.devise)} à rembourser au client` : ''}.`); route(); return true;
   });
   const z = $('#fen-form');
+  // 0.22.8 : recherche du client d'abord — la liste des factures ne montre que les siennes (récentes en premier)
+  const nz = (x2) => String(x2 || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const avcl = $('#av-cl'), avf = $('#av-f'), avai = $('#av-cl-aide');
+  const remplirFacs = () => {
+    const v = nz(avcl.value), Fs = v ? facs.filter((f) => nz(f.client?.name).includes(v)) : [];
+    avf.innerHTML = '<option value="">— Choisir —</option>' + Fs.map((f) => `<option value="${esc(f.id)}">${esc(f.number)} · ${jour(f.date)} · ${esc(f.client?.name || '')}</option>`).join('');
+    avf.disabled = !Fs.length;
+    avai.textContent = v ? (Fs.length ? `${Fs.length} facture(s) de ce client — les plus récentes en premier : choisissez la bonne.` : 'Aucune facture pour ce nom : vérifiez la saisie.') : 'Tapez les premières lettres du nom du client : ses factures s’affichent, les plus récentes en premier.';
+    if (Fs.length === 1) { avf.value = Fs[0].id; avf.dispatchEvent(new Event('change', { bubbles: true })); }
+    else { C = null; const p = $('#av-l'); if (p) p.innerHTML = '<div class="vide">Choisissez la facture.</div>'; }
+  };
+  avcl.addEventListener('input', remplirFacs);
+  remplirFacs();
   const calc = () => {
     if (!C) return;
     let ht = 0, mf = 0; z.querySelectorAll('[data-q]').forEach((i) => { const l = C.lignes[+i.dataset.q], v = (+i.value || 0) * htAv(C, l) * (1 - (l.remise || 0) / 100); ht += v; if (!l.service) mf += v * (C.fodec || 0) / 100; });
@@ -498,7 +514,8 @@ const CSS_IMP = `body{font:12.5px/1.45 Arial,sans-serif;color:#14263a;margin:28p
   .m{font-size:11px;color:#55606b;margin-top:14px}.sig{margin-top:30px;display:flex;justify-content:flex-end}.sig div{width:42%;border:1px solid #d1dbe5;height:80px;padding:8px;color:#6b7885}
   .ann{color:#c0392b;font-weight:700}.saut{page-break-before:always}@media print{button{display:none}}`;
 const socHtml = (s, L) => `<div class="soc">${s.logo ? `<img src="${esc(s.logo)}" alt="" style="max-height:56px;display:block;margin-bottom:6px">` : ''}<b>${esc(s.nom)}</b><br>${esc(s.adresse)} ${esc(s.ville)}<br>${s.telephone ? L.tel + ' ' + esc(s.telephone) + '<br>' : ''}${s.email ? esc(s.email) + '<br>' : ''}${L.mf} : ${esc(s.mf || '—')}${s.rc ? ' · ' + L.rc + ' : ' + esc(s.rc) : ''}</div>`;
-const cliHtml = (c, L) => `<div class="box"><b>${L.client}</b><br>${esc(c?.name || '')}<br>${esc(c?.address || '')} ${esc(c?.city || '')}${c?.country ? '<br>' + esc(c.country) : ''}${c?.mf ? `<br>${L.mf} : ${esc(c.mf)}` : ''}</div>`;
+// 0.21.21 : ordre demandé — groupe / maison mère, puis matricule fiscal, puis le nom de l'hôtel, puis l'adresse de livraison.
+const cliHtml = (c, L) => `<div class="box"><b>${L.client}</b>${c?.groupe ? `<br><b>${esc(c.groupe)}</b>` : ''}${c?.mf ? `<br>${L.mf} : ${esc(c.mf)}` : ''}<br>${esc(c?.name || '')}<br>${esc(c?.livraison || c?.delivery || c?.address || '')} ${esc(c?.livr_ville || c?.city || '')}${c?.country ? '<br>' + esc(c.country) : ''}</div>`;
 function fenetreImp(titre, corps, lang) {
   const w = window.open('', '_blank'); if (!w) { toast('Autorisez les fenêtres pour imprimer.', true); return; }
   w.document.write(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${esc(titre)}</title><style>${CSS_IMP}</style></head><body><button onclick="print()" style="float:right;padding:8px 14px">${lang === 'en' ? 'Print' : 'Imprimer'}</button>${corps}</body></html>`);
@@ -514,11 +531,12 @@ function tableColis(colis, L) {
 // La liste de colisage (export) garde sa mise en page propre (imprimerColisage).
 async function imprimerVente(type, d) {
   try {
-    if (!window.DocsDT) throw new Error('Module d’impression non chargé : rechargez la page (Ctrl+F5).');
+    if (!window.chargerDocsDT) throw new Error('Module d’impression non chargé : rechargez la page (Ctrl+F5).');
+    await window.chargerDocsDT();
     const soc = await api('GET', '/api/parametres/societe').catch(() => ({}));
     const G = await gestion().catch(() => null);
     const cl = G && (G.clients || []).find((c) => c.id === d.client_id);
-    const bytes = await window.DocsDT.buildDocDT(window.DocsDT.dataVente(type, d, { clientCode: (cl && cl.code) || '', societe: soc }));
+    const bytes = await window.DocsDT.buildDocDT(window.DocsDT.dataVente(type, d, { clientCode: (cl && cl.code) || '', client: cl, societe: soc }));
     ouvrirPdfDT(`${d.numero}.pdf`, bytes);
     if ((d.colisage || []).length) await imprimerColisage({ number: d.numero, date: d.date, incoterm: d.incoterm, client: d.client }, d.colisage, d.langue === 'en' ? 'en' : 'fr');
   } catch (x) { toast(x.message, true); }

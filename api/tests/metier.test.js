@@ -68,8 +68,14 @@ test('catalogue : enregistrement, version, droits', async () => {
   assert.equal(r.json().version, v + 1);
   r = await appel('PUT', '/api/infographie/catalogue', { jeton: J.admin, body: { version: v, catalogue: CAT } });
   assert.equal(r.json().erreur, 'conflit_version');
-  r = await appel('PUT', '/api/infographie/catalogue', { jeton: J.infographie, body: { version: v + 1, catalogue: CAT } });
-  assert.equal(r.statusCode, 403, 'Infographie sans droit prix ne peut écraser les tarifs');
+  const technique = structuredClone(CAT);
+  technique.catalog[0].name = 'Polo réglé'; technique.shop.articles.polo_h.price = 0;
+  r = await appel('PUT', '/api/infographie/catalogue', { jeton: J.infographie, body: { version: v + 1, catalogue: technique } });
+  assert.equal(r.statusCode, 200, r.body);
+  const relu = (await appel('GET', '/api/infographie/catalogue', { jeton: J.admin })).json();
+  assert.equal(relu.catalogue.catalog[0].name, 'Polo réglé');
+  assert.equal(relu.catalogue.shop.articles.polo_h.price, 41.99, 'tarif serveur conservé malgré le prix client');
+  assert.equal(relu.version, v + 2);
   assert.equal((await appel('PUT', '/api/infographie/catalogue', { jeton: J.commercial, body: { catalogue: CAT } })).statusCode, 403);
   assert.equal((await appel('PUT', '/api/infographie/catalogue', { jeton: J.admin, body: { catalogue: { catalog: 'x' } } })).json().erreur, 'catalogue_invalide');
 });
@@ -210,12 +216,20 @@ test('studio sans prix : l’infographiste crée et modifie une commande, prix f
   assert.equal(a.details.prix, 'calculés par le serveur');
 });
 
-test('gestion : client supprimable seulement s’il n’a aucun document', async () => {
+test('gestion : client avec documents = archivé en bloc, client sans document = supprimé', async () => {
+  // 0.21.24 : un client qui a des documents n'est jamais effacé — il est archivé avec tous ses documents
+  // (commandes, BL, factures, ventes, fiches, produits finis) et sort des listes ; le client vide est supprimé.
   let r = await appel('DELETE', '/api/commercial/clients/c1', { jeton: J.admin });
-  assert.equal(r.json().erreur, 'client_utilise');
+  let j = r.json();
+  assert.equal(j.archive, true);
+  assert.ok(!j.supprime);
+  const c1 = (await pool.query(`select donnees from commercial.documents where collection = 'clients' and id = 'c1'`)).rows[0].donnees;
+  assert.ok(c1.archive && c1.archive.le);
   r = await appel('PUT', '/api/commercial/clients', { jeton: J.commercial, body: { name: 'Client vide' } });
-  r = await appel('DELETE', '/api/commercial/clients/' + r.json().id, { jeton: J.commercial });
-  assert.equal(r.json().erreur, undefined);
+  const id = r.json().id;
+  r = await appel('DELETE', '/api/commercial/clients/' + id, { jeton: J.commercial });
+  assert.equal(r.json().supprime, true);
+  assert.equal((await pool.query(`select count(*)::int n from commercial.documents where collection = 'clients' and id = $1`, [id])).rows[0].n, 0);
 });
 
 test('révision : change à chaque écriture (synchronisation des postes)', async () => {
@@ -228,11 +242,14 @@ test('révision : change à chaque écriture (synchronisation des postes)', asyn
 test('registres : fournisseurs et matières, prix d’achat masqué, code unique', async () => {
   let r = await appel('POST', '/api/registres/fournisseurs', { jeton: J.compta, body: { code: 'F001', nom: 'Tissages du Sahel', ville: 'Monastir' } });
   assert.equal(r.statusCode, 201);
-  assert.equal((await appel('POST', '/api/registres/fournisseurs', { jeton: J.compta, body: { code: 'f001', nom: 'Doublon' } })).json().erreur, 'code_pris');
+  assert.equal(r.json().code, 'F001');
+  const suivant = await appel('POST', '/api/registres/fournisseurs', { jeton: J.compta, body: { code: 'f001', nom: 'Autre fournisseur' } });
+  assert.equal(suivant.statusCode, 201); assert.equal(suivant.json().code, 'F002', 'Le code proposé par le poste ne remplace pas le compteur serveur');
   assert.equal((await appel('POST', '/api/registres/fournisseurs', { jeton: J.compta, body: { code: 'F002' } })).json().erreur, 'incomplet');
   assert.equal((await appel('POST', '/api/registres/fournisseurs', { jeton: J.commercial, body: { nom: 'X' } })).statusCode, 403);
   r = await appel('POST', '/api/registres/articles_mp', { jeton: J.magasin, body: { code: 'TIS-PIQ-220', designation: 'Piqué 220 g/m² bleu', unite: 'm', prix_achat: 12.5 } });
   assert.equal(r.statusCode, 201);
+  assert.equal((await appel('POST', '/api/registres/articles_mp', { jeton: J.admin, body: { code: 'tis-piq-220', designation: 'Doublon matière', unite: 'm' } })).json().erreur, 'code_pris');
   const vu = (await appel('GET', '/api/registres/articles_mp', { jeton: J.magasin })).json();
   assert.equal(vu[0].designation, 'Piqué 220 g/m² bleu'); assert.equal(vu[0].prix_achat, undefined, 'Magasin ne voit pas les prix d’achat');
   const ad = (await appel('GET', '/api/registres/articles_mp', { jeton: J.admin })).json();

@@ -110,17 +110,65 @@ export async function mountStudio(host, cfgIn = {}) {
   applyCatalog((cfg.catalog || []).filter((e) => !e.hidden)); // v3.1 : produits masqués dans les paramètres
   const SHOP = cfg.shopEnabled && cfg.shop && cfg.shop.articles ? cfg.shop : null;
   const ATELIER = cfg.mode === 'atelier'; // v3 Windows : la commande devient un PDF unique de fiches techniques
+  // ERP 0.15.1 : dans l'ERP web, une seule procédure — 4 étapes qui aboutissent à une FICHE TECHNIQUE (plus de panier ni de commande dans le studio)
+  // ERP 0.17.0 (SPEC-FLUX-STUDIO-3D v1.0) : le Studio compose une COMMANDE CLIENT (client choisi à l'ouverture, plusieurs
+  // produits, quantités couleur × taille, « Ajouter à la commande ») enregistrée sur le serveur. Le court-circuit 0.15.1
+  // « une fiche isolée par produit » (erpFiche) n'est plus utilisé par l'ERP ; il reste disponible pour compatibilité.
+  const ERPC = ATELIER && !!cfg.erpCommande;
+  const ERPF = ATELIER && (!!cfg.erpFiche || ERPC);
   // v2.4.0 : toutes les tailles sont du texte (« M », « 38 », « Taille unique ») — les tailles en chiffres bloquaient l'étape 4.
   if (SHOP) for (const A of Object.values(SHOP.articles)) { A.sizes = (A.sizes || []).map((z) => String(z)); if (A.sp) A.sp = Object.fromEntries(Object.entries(A.sp).map(([k, v]) => [String(k), +v])); }
   PALETTE = SHOP && SHOP.colors && SHOP.colors.length ? SHOP.colors : COLORS;
   const colorName = (hex) => { const f = PALETTE.find((c) => c[1].toLowerCase() === String(hex).toLowerCase()) || COLORS.find((c) => c[1].toLowerCase() === String(hex).toLowerCase()); return f ? f[0] : 'Couleur personnalisée'; };
   // ERP : compte sans le droit « prix » → aucun montant n'est affiché (le serveur fixe les prix)
-  const NOPRICE = !!cfg.noPrice;
+  const NOPRICE = !!cfg.noPrice || ERPF; // une fiche technique ne montre jamais de prix (le commercial les saisit à la validation)
   const money = (v) => { if (NOPRICE) return ''; const m = (SHOP && SHOP.money) || { sym: cfg.currency || '€', pos: 'right_space', dec: 2, ds: ',', ts: ' ' }; let n = (Math.round(v * 10 ** m.dec) / 10 ** m.dec).toFixed(m.dec); let [i, d] = n.split('.'); i = i.replace(/\B(?=(\d{3})+(?!\d))/g, m.ts); n = d ? i + m.ds + d : i; return { left: m.sym + n, right: n + m.sym, left_space: m.sym + ' ' + n, right_space: n + ' ' + m.sym }[m.pos] || n + ' ' + m.sym; };
   loadWebFonts();
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = '';
   const style = document.createElement('style'); style.textContent = css; root.appendChild(style);
+  if (ERPF) { const st2 = document.createElement('style'); st2.textContent = `
+.erpf .top{gap:8px}
+.erpf .top .brand{display:none}
+.erpf .toast{bottom:auto;top:20px}
+.erpf .pill.ghostp{background:#fff;color:var(--brand-d);font-weight:700}
+.erpf .fstate{display:flex;flex-direction:column;line-height:1.15;padding:0 6px;min-width:150px}
+.erpf .fstate b{font-size:13px}.erpf .fstate small{font-size:11px;opacity:.85}
+.erpf .fstate .st-proposee{color:#ffd27a}.erpf .fstate .st-validee,.erpf .fstate .st-en_production{color:#8fe3a8}
+.erpf .fsteps{display:flex;gap:4px;list-style:none;margin:0 0 0 8px;padding:0}
+.erpf .fsteps button{display:flex;align-items:center;gap:6px;height:34px;padding:0 12px 0 6px;border-radius:999px;background:rgba(255,255,255,.10);color:#dbe7f3;font-size:12.5px;font-weight:600;white-space:nowrap}
+.erpf .fsteps button i{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.18);font-style:normal;font-size:12px}
+.erpf .fsteps button.fait i{background:#3ccf7a;color:#fff}
+.erpf .fsteps button.on{background:#fff;color:var(--brand-d)}.erpf .fsteps button.on i{background:var(--brand);color:#fff}
+.erpf .fsteps li+li:before{content:"";display:inline-block;width:10px;height:2px;background:rgba(255,255,255,.35);vertical-align:middle;margin-right:4px}
+.erpf .fsteps li{display:flex;align-items:center}
+.erpf .rail .rail-sep{width:40px;border:0;border-top:1px solid rgba(255,255,255,.2);margin:8px 0}
+.erpf .rail button.outil{opacity:.75;height:50px}
+.erpf .fiche-resume{display:flex;gap:10px;align-items:center;background:var(--brand-l);border-radius:12px;padding:10px;margin:6px 0 12px}
+.erpf .fiche-resume svg{width:40px;height:40px}.erpf .fiche-resume em{display:block;font-style:normal;font-size:12px;color:var(--ink-2)}
+.erpf .fiche-carte{border:1px solid var(--line,#d9d2c8);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13.5px}
+.erpf .st-brouillon{color:#9a6a00;font-weight:700}.erpf .st-proposee{color:#b26b00;font-weight:700}.erpf .st-validee,.erpf .st-en_production{color:#1e7a3c;font-weight:700}
+.erpf .fiche-suite{list-style:none;counter-reset:fs;padding:0;margin:0}
+.erpf .fiche-suite li{counter-increment:fs;position:relative;padding:0 0 14px 34px}
+.erpf .fiche-suite li:before{content:counter(fs);position:absolute;left:0;top:8px;width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.erpf .fiche-suite small{display:block;color:var(--ink-2);font-size:12px;margin-top:4px}
+.erpf .grid2f{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.erpf .okbox{background:#e7f6ec;border:1px solid #9fd8b2;color:#1e5c33;border-radius:10px;padding:8px 10px;margin:4px 0 10px;font-size:13px}
+.erpf .fstate .st-en_modification{color:#ffd27a}.erpf .fstate .st-terminee{color:#8fe3a8}.erpf .fstate .st-envoyee_client{color:#ffd27a}.erpf .fstate .st-acceptee_client,.erpf .fstate .st-validee{color:#8fe3a8}.erpf .fstate .st-abandonnee{color:#ffb3a8}
+.erpf .infobox{background:#fff6e0;border:1px solid #f0d28a;color:#6b4b00;border-radius:10px;padding:8px 10px;margin:4px 0 10px;font-size:13px}
+.erpf .cmd-l{display:flex;flex-direction:column;gap:6px;margin:6px 0 12px}
+.erpf .cmd-it{display:flex;align-items:center;gap:10px;border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:#fff}
+.erpf .cmd-it>div{flex:1;min-width:0}.erpf .cmd-it b{display:block;font-size:13.5px}.erpf .cmd-it small{display:block;color:var(--ink-2);font-size:12px}
+.erpf .cmd-it button.lien{background:none;border:0;color:var(--brand);font-weight:600;cursor:pointer;padding:4px 6px}
+.erpf .cmd-it.cliq{cursor:pointer}.erpf .cmd-it.cliq:hover{border-color:var(--brand)}
+.erpf .grid3c{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.erpf .cmd-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.erpf .cmd-st{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;background:var(--brand-l);color:var(--brand-d)}
+.erpf .prixl{display:flex;align-items:center;gap:8px;margin:6px 0 4px}.erpf .prixl input{width:120px}
+.erpf .linkbtn2{background:none;border:0;color:var(--brand);font-weight:600;cursor:pointer;padding:6px 0;display:inline-flex;gap:6px;align-items:center}
+@media (max-width:1250px){.erpf .fsteps span{display:none}.erpf .fsteps button{padding:0 6px}}
+@media (max-width:900px){.erpf .fsteps,.erpf .fstate{display:none}}
+`; root.appendChild(st2); }
   const store = cfg.mode === 'wp' && cfg.loggedIn ? new WPStore(cfg) : new LocalStore();
   const lsKey = 'patron-studio:';
   const S = { order: { lines: [], comment: '' }, tab: 'garment', project: { id: 'p' + Date.now(), name: 'Sans titre' }, aiImgs: [], textDraft: '', aiStyle: 'streetwear', bgRemoveTol: 38, dirty: false, myImages: [], emb: {}, pref: { gender: 'h', sleeve: 'ml' }, section: null, cartCount: (SHOP && SHOP.cartCount) || 0 };
@@ -130,8 +178,19 @@ export async function mountStudio(host, cfgIn = {}) {
     <header class="top">
       ${cfg.homeUrl ? `<a class="pill home" href="${esc(cfg.homeUrl)}" title="Retour à la page d’accueil du site">${ico('home')}<span class="txt keep">Accueil</span></a>` : ''}
       <div class="brand"><i></i><span>${esc(cfg.brand)}</span></div>
-      ${SHOP ? `<button class="price" data-a="price" title="Détail du prix"><b data-price>—</b><small data-pricesub>par pièce</small></button>` : ''}
-      <div class="namebox top-name"><label class="nb-lbl" for="ps-pname">Nom de votre création <em>(facultatif)</em><button type="button" class="nb-i" data-a="namehelp" aria-label="À quoi sert ce champ ?">i</button></label>
+      ${SHOP && !ERPF ? `<button class="price" data-a="price" title="Détail du prix"><b data-price>—</b><small data-pricesub>par pièce</small></button>` : ''}
+      ${ERPF ? `${ERPC ? `<button class="pill ghostp" data-a="cmdliste" title="Liste des commandes : filtres client, saison, n° CMD, statut">${ico('folder')}<span class="txt keep">Commandes clients</span></button>
+      <div class="fstate" data-fstate><b>Aucune commande ouverte</b><small>choisissez le client</small></div>` : `<button class="pill ghostp" data-a="biblio" title="Retour à la Bibliothèque des fiches">${ico('folder')}<span class="txt keep">Bibliothèque des fiches</span></button>
+      <div class="fstate" data-fstate><b>Nouvelle fiche</b><small>pas encore enregistrée</small></div>`}
+      <ol class="fsteps" data-fsteps></ol>
+      <div class="spacer"></div>
+      <button class="pill" data-a="undo" title="Annuler (Ctrl+Z)" disabled>${ico('undo')}</button>
+      <button class="pill" data-a="redo" title="Rétablir (Ctrl+Maj+Z)" disabled>${ico('redo')}</button>
+      ${ERPC ? `<button class="pill" data-a="cmdvoir" title="Voir la commande : produits, Terminer, Rouvrir">${ico('doc')}<span class="txt keep">Voir la commande</span></button>
+      <button class="pill" data-a="cmdchoisir" title="Nouvelle commande (client obligatoire)">${ico('plus')}<span class="txt keep">Nouvelle commande</span></button>
+      <button class="pill" data-a="mcatalogue" title="Paramètres produit 3D : modèles 3D (GLB, zones), références reliées, couleurs">${ico('layers')}<span class="txt">Paramètres produit 3D</span></button>` : `<button class="pill" data-a="newfiche" title="Commencer une nouvelle fiche technique">${ico('plus')}<span class="txt keep">Nouvelle fiche</span></button>
+      <button class="pill" data-a="mcatalogue" title="Paramètres produit 3D : modèles GLB et couleurs">${ico('layers')}<span class="txt">Paramètres produit 3D</span></button>`}
+      <button class="pill" data-a="moremenu" title="Outils secondaires" aria-label="Outils secondaires">⋯</button>` : `      <div class="namebox top-name"><label class="nb-lbl" for="ps-pname">Nom de votre création <em>(facultatif)</em><button type="button" class="nb-i" data-a="namehelp" aria-label="À quoi sert ce champ ?">i</button></label>
         <div class="nb-row"><input id="ps-pname" data-pname type="text" maxlength="60" placeholder="Ex. : Polos équipe cuisine" value="" autocomplete="off"><button class="nb-save" data-a="save" title="Enregistrer pour retrouver votre création plus tard">${ico('save')}<span>Enregistrer</span></button>${ATELIER && window.uniformDesktop && window.uniformDesktop.catalogue ? `<button class="nb-save nb-set" data-a="settings" title="Paramètres : produits, modèles 3D (GLB), zones, tailles, prix, couleurs">${ico('layers')}<span>Paramètres</span></button>` : ''}${ATELIER && window.uniformDesktop && window.uniformDesktop.db ? `<button class="nb-save nb-set" data-a="gestion" title="Gestion : commandes, avances, bons de livraison, factures, clients (Ctrl+G)">${ico('doc')}<span>Gestion</span></button>` : ''}</div>
         <div class="nb-tip" role="tooltip">Facultatif : votre création est jointe automatiquement à votre commande. Enregistrez-la seulement pour la retrouver plus tard (onglet Projets).</div></div>
       <div class="spacer"></div>
@@ -140,7 +199,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <button class="pill" data-a="redo" title="Rétablir (Ctrl+Maj+Z)" disabled>${ico('redo')}</button>
       ${SHOP && ATELIER ? `<button class="pill chalk atl-pill" data-a="atlist" title="Commande en cours : générer le PDF des fiches techniques">${ico('export')}<span class="txt keep">Fiches PDF</span><b data-cartn class="atl-n" ${S.cartCount ? '' : 'hidden'}>0</b></button>` : SHOP ? `<a class="pill cartc" data-cartc href="${esc(SHOP.cartUrl || '#')}" title="Voir le panier" ${S.cartCount ? '' : 'hidden'}>${ico('bag')}<b data-cartn>${S.cartCount}</b></a>
       <button class="pill chalk" data-tab="order">${ico('cart')}<span class="txt keep">Commander</span></button>` : `<button class="pill chalk" data-a="goexport">${ico('export')}<span class="txt">Exporter</span></button>`}
-      ${cfg.homeUrl ? `<a class="pill close" href="${esc(cfg.homeUrl)}" title="Fermer et revenir à la page d’accueil" aria-label="Fermer et revenir à la page d’accueil">${ico('x')}</a>` : ''}
+      ${cfg.homeUrl ? `<a class="pill close" href="${esc(cfg.homeUrl)}" title="Fermer et revenir à la page d’accueil" aria-label="Fermer et revenir à la page d’accueil">${ico('x')}</a>` : ''}`}
     </header>
     <nav class="rail" aria-label="Outils"></nav>
     <aside class="panel"><div class="sheet-handle"><i></i></div><div class="pbody"></div></aside>
@@ -195,6 +254,11 @@ export async function mountStudio(host, cfgIn = {}) {
   engineRef.e = engine;
   // ERP 0.15.0 : une demande « ouvrir-fiche » peut arriver pendant le chargement du modèle 3D : on la garde pour la fin du montage
   let FICHE_DEMANDE = null, FICHE_OUVRIR = null;
+  // 0.17.0 : commande en cours (serveur) — o = commande, prod = produit choisi, edit = fiche de la ligne modifiée
+  const CMD = { o: null, produits: null, edit: null, prod: null, pu: undefined, reassort: null, saisons: null, saison: null, cle: null };
+  const STATUT_C = { en_preparation: 'En préparation', en_modification: 'En modification', terminee: 'Terminée', abandonnee: 'Abandonnée' };
+  const PRIXC = () => !!cfg.prixProduits;           // le compte voit le prix unitaire des produits (visuel client)
+  const moneyC = (v) => (v === undefined || v === null || v === '' ? '—' : (Math.round((+v) * 1000) / 1000).toFixed(3).replace('.', ',') + ' DT');
   const FICHE_PRET = () => { if (FICHE_OUVRIR && FICHE_DEMANDE) { const v = FICHE_DEMANDE; FICHE_DEMANDE = null; FICHE_OUVRIR(v); } };
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || !e.data || !e.data.erp || e.data.type !== 'ouvrir-fiche') return;
@@ -213,23 +277,30 @@ export async function mountStudio(host, cfgIn = {}) {
 
   /* ---------- tabs ---------- */
   const TABS = [['garment', 'Produit'], ['graphics', 'Image'], ['text', 'Texte'], ['ai', 'IA'], ['marking', 'Marquage'], ['layers', 'Calques'], ['scene', 'Scène'], ['export', 'Export'], ['projects', 'Projets']];
-  if (SHOP) TABS.push(['order', 'Commander']);
+  if (SHOP) TABS.push(['order', ERPC ? 'Quantités' : ERPF ? 'Fiche technique' : 'Commander']);
+  if (ERPF) { const lib = { garment: 'Produit', graphics: 'Logo et texte', text: 'Texte', marking: 'Marquage', layers: 'Calques' }; for (const t of TABS) if (lib[t[0]]) t[1] = lib[t[0]]; }
   const STEP = { garment: 1, graphics: 2, text: 2, marking: 3, order: 4 };
-  const TICON = { garment: 'garment', graphics: 'image', text: 'text', ai: 'ai', marking: 'needle', layers: 'layers', scene: 'scene', export: 'export', projects: 'folder', order: 'cart' };
+  const ETAPES = [[1, 'garment', 'Produit'], [2, 'graphics', 'Logo et texte'], [3, 'marking', 'Marquage'], [4, 'order', ERPC ? 'Tailles et quantités' : 'Fiche technique']];
+  const TICON = { garment: 'garment', graphics: 'image', text: 'text', ai: 'ai', marking: 'needle', layers: 'layers', scene: 'scene', export: 'export', projects: 'folder', order: ERPC ? 'cart' : ERPF ? 'doc' : 'cart' };
   const aiShown = cfg.mode === 'atelier' ? false : (cfg.mode !== 'wp' || cfg.aiEnabled);
   const RAIL = TABS.map((t) => t[0]).filter((k) => !(SHOP && k === 'scene') && !(k === 'ai' && !aiShown) && !(k === 'marking' && !SHOP));
   const tabBtn = (k, cls = '') => `<button data-tab="${k}" class="${cls}" title="${TABS.find((t) => t[0] === k)[1]}" ${STEP[k] && SHOP ? `data-step="${STEP[k]}"` : ''}>${ico(TICON[k])}<span>${TABS.find((t) => t[0] === k)[1]}</span></button>`;
-  $('.rail').innerHTML = RAIL.map((k) => tabBtn(k)).join('');
+  // mode fiche : rail = les 4 étapes numérotées (dans l'ordre), puis un séparateur et les outils secondaires
+  const RAIL_F = ['garment', 'graphics', 'marking', 'order'];
+  const RAIL_O = ['layers'];
+  $('.rail').innerHTML = ERPF ? RAIL_F.map((k) => tabBtn(k, 'etape')).join('') + '<hr class="rail-sep">' + RAIL_O.map((k) => tabBtn(k, 'outil')).join('') : RAIL.map((k) => tabBtn(k)).join('');
   // Phone: the four steps of the order path, the order tab last.
-  const MOB = SHOP ? ['garment', 'graphics', 'text', ...(aiShown ? ['ai'] : []), 'marking', 'order'] : ['garment', 'graphics', 'text', 'ai', 'layers', 'export', 'projects'];
+  const MOB = ERPF ? RAIL_F : SHOP ? ['garment', 'graphics', 'text', ...(aiShown ? ['ai'] : []), 'marking', 'order'] : ['garment', 'graphics', 'text', 'ai', 'layers', 'export', 'projects'];
   $('.mobtabs').innerHTML = MOB.map((k) => tabBtn(k, k === 'order' ? 'order' : '')).join('');
   const isMobile = () => app.clientWidth <= 900;
   function setTab(k, toggle) {
+    if (ERPF && !['garment', 'graphics', 'text', 'marking', 'order', 'layers', 'export'].includes(k)) return;
     const panel = $('.panel');
     if (isMobile() && toggle && S.tab === k && panel.classList.contains('open')) { closeSheet(); return; }
     S.tab = k; if (k === 'marking') S.markSeen = true; $$('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === k && !b.classList.contains('pill') && !b.classList.contains('btn')));
     panel.classList.toggle('tall', k === 'order');
     panel.classList.add('open'); render(); panel.scrollTop = 0;
+    if (ERPF) dessinerEtapes();
   }
 
   function closeSheet() { $('.panel').classList.remove('open'); $$('[data-tab]').forEach((b) => b.classList.remove('on')); }
@@ -391,7 +462,7 @@ export async function mountStudio(host, cfgIn = {}) {
     const sec = S.section && secs.some(([k]) => k === S.section) ? S.section : sectionOf(engine.garmentId);
     const list = fams.filter((f) => f.section === sec);
     const a = ARTICLES[engine.garmentId];
-    return `<div class="sec">${nameBlock()}<h2>${SHOP ? '<i class="stepn">1</i>' : ''}Choisissez votre produit</h2>
+    return `<div class="sec">${ERPF ? '' : nameBlock()}<h2>${SHOP ? '<i class="stepn">1</i>' : ''}${ERPC ? 'Produit' : 'Choisissez votre produit'}</h2>${ERPC ? blocProduitC() + '<div class="lbl">Autres modèles 3D <span>aperçu libre</span></div>' : ''}
       <div class="cats">${secs.map(([k, n]) => `<button data-section="${k}" class="${k === sec ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
       <div class="fams">${list.map((f) => `<button class="fam ${cur && cur.key === f.key && cur.section === f.section ? 'on' : ''}" data-family="${esc(f.section + ':' + f.key)}">${icoSvg(cur && cur.key === f.key ? a.icon : ARTICLES[pickInFamily(f)].icon || f.icon)}<b>${esc(f.label)}</b>${f.ids.length > 1 ? `<em>${f.ids.length} modèles</em>` : ''}</button>`).join('')}</div>
       <div class="picked">${sil(engine.garmentId)}<div><b>${esc(a.name)}</b><em>${variantIds(cur || { ids: [engine.garmentId] }).length > 1 ? 'Changez la variante sous l’aperçu 3D' : 'Modèle sélectionné'}</em></div></div>
@@ -402,7 +473,7 @@ export async function mountStudio(host, cfgIn = {}) {
       ${engine.g.isGLB && !SHOP ? `<div class="toggle"><span>Garder les couleurs d'origine du modèle</span><input type="checkbox" data-origcolors ${engine.g.originalColors ? 'checked' : ''}></div>` : ''}
       ${!engine.modelInfo() && cfg.mode === 'standalone' ? `<p class="note">Version simplifiée. Importez le modèle GLB exporté de CLO (<a href="${cloUrl(GARMENTS[engine.garmentId])}" target="_blank" rel="noopener">${esc((GARMENTS[engine.garmentId].clo || {}).name || 'CLO-SET')}</a>) dans l'onglet Scène.</p>` : ''}
       ${SHOP ? '' : `<div class="lbl">Matière</div><div class="chips">${Object.entries(MATERIALS).map(([id, m]) => `<button class="chip ${engine.material === id ? 'on' : ''}" data-material="${id}">${m.name}</button>`).join('')}</div>`}
-      ${SHOP ? nextBtn('graphics', 'Étape 2 : ajouter un logo ou un texte') : ''}
+      ${SHOP ? nextBtn('graphics', ERPF ? 'Suivant : 2. Logo et texte' : 'Étape 2 : ajouter un logo ou un texte') : ''}
       <div style="height:16px"></div></div>`;
   }
   // v3.3 : couleurs du col et des poignets (palette gérée dans Paramètres › Couleurs)
@@ -430,7 +501,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><select data-ostaff aria-label="Staff concerné par ce produit"><option value="">— Choisir le staff —</option>${L.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}${v && !L.includes(v) ? `<option selected>${esc(v)}</option>` : ''}<option value="__autre">Autre staff…</option></select></div>
       <p class="nb-help" style="margin-top:-2px">Imprimé dans la case « Service / Staff » de la fiche. Liste modifiable dans Paramètres › Staff.</p>`; };
   const nextBtn = (tab, label) => `<div style="height:14px"></div><button class="btn full big next" data-tab="${tab}">${label}${ico('arrow')}</button>`;
-  const skipLink = `<p class="skip"><button data-tab="order">Produit uni, sans marquage ? Passer à la commande</button></p>`;
+  const skipLink = `<p class="skip"><button data-tab="order">${ERPC ? 'Produit uni, sans logo ? Passer aux quantités' : ERPF ? 'Produit uni, sans logo ? Passer à la fiche technique' : 'Produit uni, sans marquage ? Passer à la commande'}</button></p>`;
   function pGraphics() {
     const L = selLayer('image');
     const faces = SIDE_KEYS.filter((sd) => engine.g.printAreas[sd]);
@@ -443,7 +514,8 @@ export async function mountStudio(host, cfgIn = {}) {
       ${S.myImages.length ? `<div class="lbl">Mes images <span>toucher pour placer</span></div><div class="mine">${S.myImages.map((m, i) => `<button data-mine="${i}" style="background-image:url('${m.thumb}')" title="${esc(m.name)}" aria-label="Placer ${esc(m.name)}"></button>`).join('')}</div>` : ''}
       <div class="toggle"><span>Retirer le fond à l'import</span><input type="checkbox" data-autobg ${S.autoBg ? 'checked' : ''}></div>
       ${L ? imageProps(L) : `<div class="note">Sur le vêtement : faites glisser le logo pour le déplacer, tirez un coin pour l’agrandir et la poignée ronde pour le faire pivoter. Sur téléphone, pincez avec deux doigts.</div>`}
-      ${SHOP ? nextBtn('marking', 'Étape 3 : impression ou broderie') + skipLink : ''}
+      ${ERPF ? `<button class="btn ghost full" data-tab="text" style="margin-top:10px">${ico('text')}Ajouter un texte (nom, prénom, slogan)</button>` : ''}
+      ${SHOP ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') + skipLink : ''}
       <div style="height:12px"></div></div>`;
   }
   function transformProps(L) {
@@ -467,7 +539,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><textarea data-newtext rows="2" placeholder="Votre texte">${esc(S.textDraft)}</textarea></div>
       <div class="lbl">Police</div>${fontBtns(S.newFont || 'Anton')}
       <div style="height:10px"></div><button class="btn full" data-a="addtext">${ico('text')}Ajouter le texte ${sideAu(engine.side)}</button>
-      ${SHOP && engine.layers.length ? nextBtn('marking', 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
+      ${SHOP && engine.layers.length ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
     return `<div class="sec"><h2>Texte</h2><p class="lead">Modifiez le texte sélectionné. <button class="chip" data-a="deselect" style="height:26px">+ Nouveau texte</button></p>
       <div class="field"><textarea data-tp="text" rows="2">${esc(L.text)}</textarea></div>
       <div class="lbl">Police</div>${fontBtns(L.font)}
@@ -477,7 +549,7 @@ export async function mountStudio(host, cfgIn = {}) {
       <div class="field"><label>Espacement des lettres <span>${L.spacing}</span></label><input type="range" min="-10" max="60" step="1" value="${L.spacing}" data-tp="spacing"></div>
       <div class="toggle"><span>Contour</span><input type="checkbox" data-tp="stroke" ${L.stroke ? 'checked' : ''}></div>
       ${L.stroke ? `<div class="row"><input type="color" data-tp="strokeColor" value="${L.strokeColor}"><input type="range" min="1" max="30" value="${L.strokeW}" data-tp="strokeW"></div>` : ''}
-      <div class="props">${transformProps(L)}</div>${SHOP ? nextBtn('marking', 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
+      <div class="props">${transformProps(L)}</div>${SHOP ? nextBtn('marking', ERPF ? 'Suivant : 3. Marquage' : 'Étape 3 : impression ou broderie') : ''}<div style="height:14px"></div></div>`;
   }
   function pAI() {
     const ok = cfg.aiEnabled && (cfg.mode === 'wp' || localStorage.getItem(lsKey + 'openai'));
@@ -593,11 +665,12 @@ export async function mountStudio(host, cfgIn = {}) {
   }
   async function newProduct() {
     $('.modal').classList.remove('show');
-    engine.reset(); S.emb = {}; S.order = { lines: [], comment: '', staff: AT.lastStaff }; S.textDraft = ''; S.aiImgs = []; S.markSeen = false; S.section = null; S.pref = { gender: 'h', sleeve: 'ml' };
+    engine.reset(); S.emb = {}; S.order = { lines: [], comment: '', staff: AT.lastStaff };
+    CMD.edit = null; CMD.prod = null; CMD.pu = undefined; CMD.reassort = null; S.textDraft = ''; S.aiImgs = []; S.markSeen = false; S.section = null; S.pref = { gender: 'h', sleeve: 'ml' };
     S.project = { id: 'p' + Date.now(), name: 'Sans titre' }; setNameInputs('');
     engine.setColor(cfg.startColor || BLACK); await engine.setGarment(startId()); engine.setSide('front'); engine.setView('front');
     variantBar(); updatePrice(); setTab('garment');
-    toast(ATELIER ? 'Nouveau produit : choisissez le modèle. La commande est conservée.' : 'Nouveau produit : choisissez le modèle. Votre panier est conservé.');
+    toast(ERPC && CMD.o ? `Nouveau produit pour la commande de ${CMD.o.client_nom} : choisissez le modèle.` : ATELIER ? 'Nouveau produit : choisissez le modèle. La commande est conservée.' : 'Nouveau produit : choisissez le modèle. Votre panier est conservé.');
   }
   async function aiGenerate() {
     const prompt = (S.aiPrompt || '').trim(); if (prompt.length < 3) { toast('Décrivez le motif en quelques mots.', true); return; }
@@ -686,7 +759,7 @@ export async function mountStudio(host, cfgIn = {}) {
     const A = shopArt(); if (!A) return;
     const M = marks();
     const row = (l, v, cls = '') => `<div class="prow ${cls}"><span>${l}</span><b>${v}</b></div>`;
-    modal(`<h3>Détail du prix</h3><p class="lead" style="color:var(--ink-2);margin:0 0 10px">${esc(A.name)}</p>
+    modal(`<h3>Détail du prix</h3><p class="lead" style="color:var(--ink-2);margin:0 0 10px">${esc(nomArticle(A))}</p>
       <div class="ptable">${row(priceVaries(A) ? 'Produit uni (plus petite taille)' : 'Produit uni', money(A.price))}
       ${M.lines.map((l) => l.mode === 'print' ? row(`Impression ${SIDE_FR[l.side].toLowerCase()}`, '+ ' + money(l.piece)) : row(`Broderie ${SIDE_FR[l.side].toLowerCase()}${l.stitches ? ` · ${l.stitches.toLocaleString('fr-FR')} points` : ''}`, '+ ' + money(l.piece))).join('')}
       ${row('Prix par pièce', money(A.price + M.perPiece), 'tot')}
@@ -711,8 +784,8 @@ export async function mountStudio(host, cfgIn = {}) {
         : `<button class="chip" data-a="goface" data-face="${sd}">Ajouter un marquage ${sideAu(sd)}</button>`}</div>`;
     };
     return `<div class="sec"><h2><i class="stepn">3</i>Impression ou broderie ?</h2><p class="lead">Choisissez pour chaque face. Les textes et les logos aux couleurs unies peuvent être brodés ; les photos et les dégradés sont imprimés.</p>
-      ${used.length ? SIDE_KEYS.map(face).join('') : `<div class="empty">Ajoutez d’abord un logo ou un texte, ou commandez le produit uni.</div>`}
-      ${nextBtn('order', 'Étape 4 : tailles et quantités')}
+      ${used.length ? SIDE_KEYS.map(face).join('') : `<div class="empty">${ERPF ? 'Aucun logo ni texte : produit uni. Passez à la fiche technique.' : 'Ajoutez d’abord un logo ou un texte, ou commandez le produit uni.'}</div>`}
+      ${nextBtn('order', ERPF ? 'Suivant : 4. Fiche technique' : 'Étape 4 : tailles et quantités')}
       <div style="height:14px"></div></div>`;
   }
   function updateSteps() {
@@ -733,8 +806,11 @@ export async function mountStudio(host, cfgIn = {}) {
     if (!O.lines.length) O.lines.push({ color: engine.color.toLowerCase(), sizes: {} });
     if (A.sizes.length === 1 && O.lines.every((l) => !Object.keys(l.sizes).length) && O.lines.length === 1) { /* single size: preset nothing, user types qty */ }
   }
-  const orderTotals = () => { let q = 0, t = 0; for (const l of S.order.lines) for (const [z, n] of Object.entries(l.sizes)) { if (n > 0) { q += n; t += n * unitPrice(z); } } const setup = q ? marks().setup : 0; return { q, t: t + setup, setup }; };
+  // 0.21.0 : le nom du modèle 3D est indépendant de la référence ; dans l'ERP, on affiche la désignation commerciale de la référence choisie
+  const nomArticle = (A) => { const P = ERPF ? produitC() : null; return (P && (P.designation || P.reference)) || A.name; };
+  const orderTotals = () => { let q = 0, t = 0; for (const l of S.order.lines) for (const [z, n] of Object.entries(l.sizes)) { if (n > 0) { q += n; if (!ERPC) t += n * unitPrice(z); } } const setup = q && !ERPC ? marks().setup : 0; return { q, t: t + setup, setup }; };
   function pOrder() {
+    if (ERPF) return pCommande();
     const A = shopArt();
     if (!A) return `<div class="sec"><h2>Commander</h2><div class="empty">« ${esc(GARMENTS[engine.garmentId].name)} » n'est pas disponible à la commande en ligne. Choisissez un autre article dans l'onglet Vêtement.</div></div>`;
     syncOrder();
@@ -749,7 +825,7 @@ export async function mountStudio(host, cfgIn = {}) {
         <div class="sizes">${A.sizes.map((z) => `<label class="size ${l.sizes[z] > 0 ? 'has' : ''}"><span>${esc(z)}${sizePrice(A, z) > A.price ? `<i>+${esc(money(sizePrice(A, z) - A.price))}</i>` : (sur[String(z).toUpperCase()] ? `<i>+${esc(money(sur[String(z).toUpperCase()]))}</i>` : '')}</span><input type="number" inputmode="numeric" min="0" max="9999" step="1" placeholder="0" value="${l.sizes[z] || ''}" data-oq="${li}" data-oz="${esc(z)}" aria-label="Quantité ${esc(colorName(l.color))} taille ${esc(z)}"></label>`).join('')}</div></div>`;
     const T = orderTotals();
     return `<div class="sec"><h2><i class="stepn">4</i>Tailles et quantités</h2>
-      <div class="order-head">${sil(engine.garmentId)}<div><b>${esc(A.name)}</b><em ${NOPRICE ? 'hidden' : ''}>${priceVaries(A) ? 'dès ' : ''}${esc(money(A.price + marks().perPiece))} / pièce${hasEmb() ? ' (estimé)' : ''}</em><em>${sides.length ? sides.map((x) => `${SIDE_FR[x]} : ${markOf(x) === 'embroidery' ? 'broderie' : 'impression'}`).join(' · ') : 'Produit uni, sans marquage'}</em>${trimSummary().length ? `<em>${trimSummary().map((t) => `${t.label} ${esc(t.name)}`).join(' · ')}</em>` : ''}</div></div>
+      <div class="order-head">${sil(engine.garmentId)}<div><b>${esc(nomArticle(A))}</b><em ${NOPRICE ? 'hidden' : ''}>${priceVaries(A) ? 'dès ' : ''}${esc(money(A.price + marks().perPiece))} / pièce${hasEmb() ? ' (estimé)' : ''}</em><em>${sides.length ? sides.map((x) => `${SIDE_FR[x]} : ${markOf(x) === 'embroidery' ? 'broderie' : 'impression'}`).join(' · ') : 'Produit uni, sans marquage'}</em>${trimSummary().length ? `<em>${trimSummary().map((t) => `${t.label} ${esc(t.name)}`).join(' · ')}</em>` : ''}</div></div>
       <div class="lbl">Quantité par taille et par couleur</div>
       ${S.order.lines.map(line).join('')}
       ${free.length ? (S.addingColor ? `<div class="picker"><div class="lbl" style="margin-top:0">Ajouter une couleur <button class="ib" data-a="ocancel">${ico('x')}</button></div><div class="swatches">${free.map(([n, h]) => `<button class="sw" style="background:${h}" data-oadd="${h}" title="${esc(n)}" aria-label="${esc(n)}"></button>`).join('')}</div></div>` : `<button class="addcolor" data-a="oaddcolor">${ico('plus')} Ajouter une autre couleur</button>`) : ''}
@@ -771,6 +847,8 @@ export async function mountStudio(host, cfgIn = {}) {
     const so = b.querySelector('[data-osetup]'); if (so) { so.hidden = !T.setup || NOPRICE; b.querySelector('[data-osetupv]').textContent = money(T.setup); }
     const m = b.querySelector('[data-omin]'); if (m) m.hidden = T.q >= SHOP.minQty;
     const btn = b.querySelector('[data-a=cart]'); if (btn) btn.disabled = T.q < 1;
+    const btc = b.querySelector('[data-a=cmdajouter]'); if (btc) { btc.disabled = T.q < 1; dessinerEtapes(); } // 0.20.0 : bouton « Ajouter à la commande »
+    const bc = b.querySelector('[data-a=cmdajouter]'); if (bc) bc.disabled = T.q < 1;
     S.order.lines.forEach((l, i) => { const e = b.querySelector(`[data-osub="${i}"]`); if (e) e.textContent = Object.values(l.sizes).reduce((a, n) => a + (n || 0), 0) + ' pcs'; });
   }
   const blobToDataURL = (b) => fileToDataURL(b);
@@ -1190,7 +1268,7 @@ export async function mountStudio(host, cfgIn = {}) {
     const tag = (e.composedPath()[0]?.tagName || '').toLowerCase(); if (['input', 'textarea', 'select'].includes(tag)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? engine.redo() : engine.undo(); }
-    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); }
+    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (ERPF) setTab('order'); else saveProject(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && engine.selected) { e.preventDefault(); engine.removeLayer(engine.selected); }
     else if (e.key.startsWith('Arrow') && engine.selected) { e.preventDefault(); const L = selLayer(), s = e.shiftKey ? 0.5 : 0.1; engine.updateLayer(L.id, { x: L.x + (e.key === 'ArrowRight' ? s : e.key === 'ArrowLeft' ? -s : 0), y: L.y + (e.key === 'ArrowDown' ? s : e.key === 'ArrowUp' ? -s : 0) }); }
   };
@@ -1252,59 +1330,506 @@ export async function mountStudio(host, cfgIn = {}) {
   const warm = () => { const f = familyOf(engine.garmentId); const ids = (f ? f.ids : []).filter((id) => id !== engine.garmentId && models[id] && models[id].url).slice(0, 3); let i = 0; const next = () => { if (i < ids.length) { prefetchGLB(models[ids[i++]].url); setTimeout(() => idle(next), 1500); } }; idle(next); };
   setTimeout(warm, 3000); engine.on('garment', () => setTimeout(warm, 2500));
   new ResizeObserver(() => drawTape()).observe($('.tape')); engine.on('ruler', (ri) => drawTape(ri));
-  /* ---------- ERP 0.15.0 : mode « fiche technique » (ouverte depuis la Bibliothèque des fiches) ----------
-   * La composition est enregistrée dans la version brouillon de la fiche sur le serveur (config 3D + vignette) ;
-   * une version proposée ou validée s'ouvre en lecture seule (la modifier = « Nouvelle version » dans l'ERP). */
-  const FICHE = { v: null, ligne: 0 };
+  /* ---------- ERP 0.15.1 : procédure unique « fiche technique » en 4 étapes ----------
+   * 1 Produit · 2 Logo et texte · 3 Marquage · 4 Fiche technique (créer / enregistrer / aperçu PDF / proposer au commercial).
+   * Les données vivent sur le serveur (fiches.versions) ; une version proposée ou validée est en lecture seule. */
   const ficheApi = async (method, url, body) => {
-    const r = await fetch('/api' + url, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || 'Erreur du serveur (' + r.status + ')'); return d;
+    let r; try { r = await fetch('/api' + url, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+    catch (_) { const er = new Error('Serveur injoignable : vérifiez la connexion puis recommencez.'); er.code = 'reseau'; throw er; }
+    // une route absente peut renvoyer la page HTML de l'ERP (repli du serveur web) : traitée comme « pas encore disponible »
+    if (r.ok && /text\/html/.test(r.headers.get('content-type') || '')) { const er = new Error('Fonction pas encore disponible sur le serveur.'); er.statut = 404; er.code = 'introuvable_route'; throw er; }
+    const d = await r.json().catch(() => ({})); if (!r.ok) { const er = new Error(d.message || (r.status === 404 ? 'Fonction pas encore disponible sur le serveur.' : 'Erreur du serveur (' + r.status + ')')); er.statut = r.status; er.code = d.erreur || d.code || ''; throw er; } return d;
   };
-  const ficheBar = document.createElement('div');
-  ficheBar.className = 'fiche-bar'; ficheBar.hidden = true;
-  ficheBar.style.cssText = 'position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:40;display:flex;gap:8px;align-items:center;background:#fff;border:1px solid #d9cfc4;border-radius:12px;padding:6px 8px 6px 14px;box-shadow:0 4px 18px rgba(0,0,0,.12);font:13px/1.3 inherit;max-width:94%';
-  app.appendChild(ficheBar);
-  const ficheDessiner = () => {
-    const v = FICHE.v; if (!v) { ficheBar.hidden = true; return; }
-    const br = v.statut === 'brouillon';
-    ficheBar.hidden = false;
-    ficheBar.innerHTML = `<span>Fiche <b>${esc(v.reference)}</b> · v${v.numero} · ${br ? 'brouillon' : '<b>' + esc(v.statut) + '</b> (lecture seule)'}</span>
-      ${br ? `<button class="btn" data-fiche="enr" style="padding:6px 10px">Enregistrer dans la fiche</button><button class="btn ghost" data-fiche="prop" style="padding:6px 10px">Proposer au commercial</button>` : ''}
-      <button class="btn ghost" data-fiche="quit" style="padding:6px 10px" title="Quitter le mode fiche">✕</button>`;
-  };
+  const versErp = (msg) => { try { window.parent.postMessage({ erp: true, ...msg }, location.origin); } catch (_) { /* */ } };
+  function dessinerEtapes() { if (ERPF) dessinerEtapesC(); }
+  // 0.20.0 : ancienne fiche (historique, lecture seule) → sa composition est seulement chargée dans la commande en cours
   async function ficheOuvrir(vid) {
-    if (!vid || (FICHE.v && FICHE.v.id === vid)) return;
-    busy(true, 'Ouverture de la fiche…');
+    if (!vid) return;
+    busy(true, 'Ouverture de la composition…');
+    try { const v = await ficheApi('GET', '/fiches/versions/' + vid); if (v.config_studio && v.config_studio.layers) await engine.load(v.config_studio); S.markSeen = true; setTab('garment'); toast(`Composition de ${v.reference} v${v.numero} chargée : ajoutez-la à la commande.`); }
+    catch (er) { toast(er.message, true); }
+    busy(false);
+  }
+  // produit au format de la fiche technique DIGITAL-TEX (même PDF que l'atelier), SANS prix ni quantités
+  async function ficheProduit() {
+    const A = shopArt() || { sizes: [], name: (ARTICLES[engine.garmentId] || {}).name };
+    const keep = engine.color, sel = engine.selected, camP = engine.camera.position.clone(), camT = engine.controls.target.clone(), keepSide = engine.side;
+    engine.select(null);
+    const views = {};
     try {
-      const v = await ficheApi('GET', '/fiches/versions/' + vid);
-      FICHE.v = v; FICHE.ligne = v.version_ligne;
-      if (v.config_studio && v.config_studio.layers) await engine.load(v.config_studio);
-      S.project = { id: 'fiche-' + v.fiche_id, name: v.reference }; setNameInputs(v.reference);
-      ficheDessiner(); setTab('garment'); toast(`Fiche ${v.reference} v${v.numero} ouverte.`);
+      views.front = await viewShot('front', 800);
+      if (engine.g.printAreas.back) views.back = await viewShot('back', 800);
+      for (const sd of ['left', 'right'].filter((x) => facesUsed().includes(x))) views[sd] = await viewShot(sd, 600);
+    } finally { engine.camera.position.copy(camP); engine.controls.target.copy(camT); engine.controls.update(); if (keepSide !== engine.side) engine.setSide(keepSide); }
+    const art = {}, marksF = {};
+    for (const sd of facesUsed()) {
+      try { const a = await artPreview(sd); if (a) art[sd] = a; } catch (_) { /* facultatif */ }
+      const m = markOf(sd); let stitches = null;
+      if (m === 'embroidery') { try { const d = engine.digitizeSide(sd); stitches = Math.max(100, Math.round(d.stitches / 100) * 100); if (art[sd]) art[sd].img = stitchPreview(d, 700).toDataURL('image/png'); } catch (_) { /* */ } }
+      marksF[sd] = { mode: m, stitches };
+    }
+    if (sel && engine.layers.some((l) => l.id === sel)) engine.select(sel);
+    const P0 = produitC() || {}, e = catE(engine.garmentId) || {};
+    const tailles = ((P0.taillant || []).length ? P0.taillant : A.sizes || []).map(String);
+    return {
+      article: P0.reference || engine.garmentId, garment: A.name, name: P0.designation || A.name, fit: fitLabel(), collection: collectionLabel(),
+      sizes: tailles, comment: '', staff: S.order.staff || '', tissu: e.tissu || '', compo: e.compo || '',
+      marks: marksF, art, spec: sheetSpec(), trims: trimSummary(), sideNames: (ARTICLES[engine.garmentId] || {}).sideNames || 'manches',
+      colors: [{ name: colorName(keep), hex: keep, q: {}, views }],
+    };
+  }
+  async function fichePdf() {
+    busy(true, 'Préparation de la fiche technique…');
+    try {
+      const P = await ficheProduit();
+      const tpl = await (await fetch((cfg.atelier && cfg.atelier.template) || 'fiche-technique-modele.pdf')).arrayBuffer();
+      const order = { number: CMD.o && (CMD.o.numero_cmd || '') ? CMD.o.numero_cmd : 'APERÇU', client: (CMD.o && CMD.o.client_nom) || '', clientPO: '', date: isoToFr(isoToday()), delivery: '', printBox: S.printBox || 'flex', service: '' };
+      return await buildSheetsPDF(tpl, order, [P], (m) => busy(true, m));
+    } finally { busy(false); }
+  }
+  // 0.20.0 : les actions de l'ancienne fiche (créer, enregistrer, proposer, nouvelle version, bibliothèque) sont retirées :
+  // tout passe par la commande (Ajouter à la commande → Terminer). Restent l'aperçu PDF de la composition et les outils.
+  async function ficheAction(a) {
+    if (a === 'fapercu') { try { const bytes = await fichePdf(); const nom = 'Apercu composition'; if (DESK && DESK.docs) await DESK.docs.save('fiches', nom, bytes); else await atSave(bytes, nom + '.pdf', 'application/pdf'); } catch (er) { toast(er.message, true); } return; }
+    if (a === 'moremenu') {
+      modal(`<h3 style="margin:0 0 12px">Autres outils</h3><div class="col">
+        <button class="btn ghost big" data-tab="layers" data-close>${ico('layers')}Organiser les calques</button>
+        <button class="btn ghost big" data-tab="export" data-close>${ico('export')}Exporter (images, fichiers 300 dpi)</button>
+        <button class="btn ghost big" data-a="fapercu" data-close>${ico('doc')}Aperçu PDF de la composition (sans prix ni quantités)</button>
+        </div><button class="btn ghost" data-close>Fermer</button>
+        <p class="note">Procédure : ouvrir la commande du client → 1 Référence, saison, modèle 3D → 2 Logo et texte → 3 Marquage → 4 Tailles et quantités → Ajouter à la commande → Terminer.</p>`);
+      return;
+    }
+    if (a === 'mcatalogue') { $('.modal').classList.remove('show'); versErp({ type: 'aller', hash: '#infographie/catalogue' }); return; }
+    if (a === 'mgestion') { $('.modal').classList.remove('show'); versErp({ type: 'aller', hash: '#commercial/commandes' }); }
+  }
+  /* ---------- ERP 0.20.0 : parcours commande v2 (contrat CONTRAT-V2-0.20.0, « Flux v2 ») ----------
+   * Client d'abord (le Studio n'écrit jamais un client : « Nouveau client » ouvre la Gestion) → pour chaque produit :
+   * 1 référence produit (Gestion) → saison → modèle 3D relié (sinon « Ajouter un modèle 3D » = Paramètres produit 3D, « Relier à … ») →
+   * 2 logo et texte → 3 marquage → 4 couleurs × tailles × quantités → « Ajouter à la commande ».
+   * « Terminer » envoie la commande dans Gestion › Commandes (« En attente accord client ») ; le commercial la valide.
+   * Rouvrir (motif) → « En modification » → Terminer à nouveau = nouvelles versions, même numéro. Règles contrôlées par le serveur. */
+  const MODIF_C = ['en_preparation', 'en_modification'];
+  function cmdModifiable() { return !!(CMD.o && MODIF_C.includes(CMD.o.statut)); }
+  function piecesC() { return S.order.lines.reduce((s, l) => s + Object.values(l.sizes || {}).reduce((a, n) => a + (n || 0), 0), 0); }
+  const numC = (o) => o.numero_cmd || o.commande_numero || '';
+  const ficheIdL = (l) => l.id; // 0.20.0 : identifiant de ligne (routes /lignes/:ligne)
+  const absente = (er) => er && (er.code === 'introuvable_route' || (er.statut === 404 && /Adresse inconnue/.test(er.message)));
+  function dessinerEtapesC() {
+    const cur = STEP[S.tab] || 0;
+    const fait = { 1: !!CMD.prod, 2: engine.layers.length > 0, 3: !!S.markSeen, 4: piecesC() > 0 };
+    const ol = $('[data-fsteps]'); if (ol) ol.innerHTML = ETAPES.map(([n, k, l]) => `<li><button data-tab="${k}" class="${cur === n ? 'on' : ''} ${fait[n] ? 'fait' : ''}"><i>${fait[n] && cur !== n ? '✓' : n}</i><span>${l}</span></button></li>`).join('');
+    const st = $('[data-fstate]');
+    if (st) st.innerHTML = CMD.o ? `<b>${esc(CMD.o.client_nom)}${numC(CMD.o) ? ' · ' + esc(numC(CMD.o)) : ''}</b><small class="st-${esc(CMD.o.statut)}">${esc(STATUT_C[CMD.o.statut] || CMD.o.statut)}${CMD.o.saison_code ? ' · ' + esc(CMD.o.saison_code) : ''} · ${CMD.o.produits || 0} produit${CMD.o.produits > 1 ? 's' : ''} · ${CMD.o.pieces || 0} pcs</small>` : '<b>Aucune commande ouverte</b><small>choisissez le client</small>';
+  }
+  function memoCmd(id) { try { if (id) sessionStorage.setItem('erp.commande', String(id)); else sessionStorage.removeItem('erp.commande'); } catch (_) { /* */ } }
+  async function cmdCharger(id) {
+    CMD.o = await ficheApi('GET', '/studio/commandes/' + id);
+    memoCmd(CMD.o.id); dessinerEtapes(); return CMD.o;
+  }
+  const cmdMaj = (o) => { if (o && o.commande && !o.lignes) o = o.commande; CMD.o = o; memoCmd(o && o.id); dessinerEtapes(); };
+  // Produits (Gestion, pf.produits) avec leurs modèles 3D reliés. Route v2 proposée : GET /api/studio/produits?client_id= ;
+  // repli tant qu'elle n'existe pas : GET /api/produits (modèle = catalogue_id).
+  async function cmdProduits(force) {
+    if (CMD.produits && !force) return CMD.produits;
+    const q = CMD.o ? '?client_id=' + encodeURIComponent(CMD.o.client_id) : '';
+    try { const r = await ficheApi('GET', '/studio/produits' + q); CMD.produits = Array.isArray(r) ? r : (r.produits || []); }
+    catch (er) {
+      if (!absente(er)) { toast(er.message, true); CMD.produits = []; return CMD.produits; }
+      CMD.produits = await ficheApi('GET', '/produits').then((r) => (Array.isArray(r) ? r : r.produits || [])).catch(() => []);
+    }
+    return CMD.produits;
+  }
+  async function cmdSaisons(force) {
+    if (CMD.saisons && !force) return CMD.saisons;
+    try { const r = await ficheApi('GET', '/saisons?active=true'); CMD.saisons = (Array.isArray(r) ? r : r.saisons || []).filter((s) => s.active !== false); }
+    catch (_) { CMD.saisons = []; }
+    return CMD.saisons;
+  }
+  // modèles 3D reliés au produit (reglages3d.modeles_references ; repli : catalogue_id) et présents dans ce Studio
+  const modelesDe = (P) => {
+    if (!P) return [];
+    const L = Array.isArray(P.modeles) ? P.modeles.map((m) => (typeof m === 'string' ? m : m.modele_id || m.id)) : (P.catalogue_id ? [P.catalogue_id] : []);
+    const ids = Object.keys(ARTICLES);
+    return [...new Set(L.filter(Boolean).flatMap((m) => (ARTICLES[m] ? [m] : ids.filter((k) => k.startsWith(m + '-') || m.startsWith(k + '-')))))];
+  };
+  const produitC = () => (CMD.produits || []).find((p) => p.id === CMD.prod) || null;
+  // saison par défaut : celle de la commande, sinon la collection du produit (correspondance par code), sinon rien
+  function saisonParDefaut(P) {
+    const L = CMD.saisons || [];
+    if (CMD.o && (CMD.o.saison_id || CMD.o.saison_code)) { const s = L.find((x) => x.id === CMD.o.saison_id || x.code === CMD.o.saison_code); if (s) return s.id; }
+    if (P && P.saison_defaut && L.some((x) => x.id === P.saison_defaut.id)) return P.saison_defaut.id;
+    const col = String((P && (P.saison_code || P.collection)) || '').trim().toUpperCase().replace(/\s+/g, '-').slice(0, 20);
+    const s = col && L.find((x) => x.code === col); return s ? s.id : null;
+  }
+  const saisonC = () => (CMD.saisons || []).find((s) => s.id === CMD.saison) || null;
+  // Étape 1 (en tête de « Produit ») : référence produit → saison → modèle 3D
+  function blocProduitC() {
+    if (!CMD.o) return `<div class="infobox">Ouvrez d’abord la commande : le <b>client</b> se choisit au début.</div>
+      <button class="btn full big next" data-a="cmdliste">${ico('folder')}Ouvrir ou créer une commande</button><div style="height:12px"></div>`;
+    if (!cmdModifiable()) return `<div class="infobox">Commande ${esc(STATUT_C[CMD.o.statut] || CMD.o.statut).toLowerCase()} : elle ne se modifie plus.${CMD.o.statut === 'terminee' ? ' Pour la changer : « Voir la commande » → « Rouvrir ».' : ''}</div>
+      <button class="btn full" data-a="cmdvoir">${ico('doc')}Voir la commande</button><div style="height:12px"></div>`;
+    if (!CMD.produits || !CMD.saisons) { Promise.all([cmdProduits(), cmdSaisons()]).then(() => { if (S.tab === 'garment') render(); }); return '<p class="lead">Chargement des produits et des saisons…</p>'; }
+    const liste = CMD.produits.filter((p) => !p.client_id || p.client_id === CMD.o.client_id);
+    const P = produitC();
+    const mods = modelesDe(P);
+    const sais = CMD.saisons;
+    return `<div class="fiche-carte">
+      <div class="lbl" style="margin-top:0">Référence produit <span>lue dans la Gestion</span></div>
+      <div class="field"><select data-cprod><option value="">— Choisir la référence —</option>${liste.map((p) => `<option value="${p.id}" ${p.id === CMD.prod ? 'selected' : ''}>${esc(p.reference)} — ${esc(p.designation || '')}${p.client_nom ? ' (' + esc(p.client_nom) + ')' : ''}</option>`).join('')}</select></div>
+      ${P ? `<div class="lbl">Saison</div>
+      <div class="field"><select data-csaison><option value="">— Sans saison —</option>${sais.map((s) => `<option value="${s.id}" ${s.id === CMD.saison ? 'selected' : ''}>${esc(s.code)}${s.libelle ? ' — ' + esc(s.libelle) : ''}</option>`).join('')}</select></div>
+      ${sais.length ? '' : '<p class="note">Aucune saison active : elles se créent dans Paramètres › Saisons.</p>'}
+      <div class="lbl">Modèle 3D</div>
+      ${mods.length ? `<div class="chips">${mods.map((m) => `<button class="chip ${engine.garmentId === m ? 'on' : ''}" data-cmodele="${esc(m)}">${esc((ARTICLES[m] || {}).name || m)}</button>`).join('')}</div>`
+        : `<div class="infobox">Aucun modèle 3D relié à cette référence. « Ajouter un modèle 3D » ouvre les Paramètres produit 3D : choisissez ou ajoutez le modèle, reliez-le à ${esc(P.reference)}, puis revenez ici.</div><button class="btn full" data-a="cmdajmodele">${ico('plus')}Ajouter un modèle 3D</button>`}` : '<p class="note">La référence et son nom viennent de la Gestion : ils ne se saisissent pas ici.</p>'}
+      </div>`;
+  }
+  // Étape 4 : couleurs × tailles × quantités, prix (si visible), staff, commentaire, « Ajouter à la commande »
+  function pCommande() {
+    const h2 = '<h2><i class="stepn">4</i>Tailles et quantités</h2>';
+    if (!CMD.o) return `<div class="sec">${h2}<div class="infobox">Ouvrez d’abord la commande du client : le client se choisit <b>au début</b>.</div>
+        <button class="btn full big next" data-a="cmdliste">${ico('folder')}Ouvrir ou créer une commande</button><div style="height:14px"></div></div>`;
+    if (!cmdModifiable()) return `<div class="sec">${h2}<div class="infobox">Commande ${esc(STATUT_C[CMD.o.statut] || CMD.o.statut).toLowerCase()} : elle ne se modifie plus dans le Studio.${CMD.o.statut === 'terminee' ? ' « Voir la commande » → « Rouvrir » pour la changer.' : ''}</div>
+        <button class="btn full big" data-a="cmdvoir">${ico('doc')}Voir la commande</button><div style="height:14px"></div></div>`;
+    if (!CMD.produits) { cmdProduits().then(() => { if (S.tab === 'order') render(); }); return `<div class="sec">${h2}<p class="lead">Chargement des produits…</p></div>`; }
+    const P = produitC();
+    if (!P) return `<div class="sec">${h2}<div class="infobox">Choisissez d’abord la référence produit (étape 1).</div>
+      <button class="btn full big next" data-tab="garment">1. Produit${ico('arrow')}</button><div style="height:14px"></div></div>`;
+    const tailles = ((P.taillant || []).length ? P.taillant : ['TU']).map(String);
+    if (!S.order.lines.length) S.order.lines.push({ color: engine.color.toLowerCase(), sizes: {} });
+    for (const l of S.order.lines) for (const z of Object.keys(l.sizes)) if (!tailles.includes(z)) delete l.sizes[z];
+    const used = S.order.lines.map((l) => l.color);
+    const free = PALETTE.filter(([, h]) => !used.includes(h.toLowerCase()));
+    const line = (l, li) => `<div class="oline ${engine.color.toLowerCase() === l.color ? 'on' : ''}">
+        <div class="oline-h"><button class="dot" data-oprev="${li}" style="background:${esc(l.color)}" title="Voir sur le modèle 3D"></button><b data-oprev="${li}">${esc(colorName(l.color))}</b>
+        <small data-osub="${li}">${Object.values(l.sizes).reduce((a, n) => a + (n || 0), 0)} pcs</small>
+        ${S.order.lines.length > 1 ? `<button class="ib" data-odel="${li}" title="Retirer cette couleur">${ico('x')}</button>` : ''}</div>
+        <div class="sizes">${tailles.map((z) => `<label class="size ${l.sizes[z] > 0 ? 'has' : ''}"><span>${esc(z)}</span><input type="number" inputmode="numeric" min="0" max="9999" step="1" placeholder="0" value="${l.sizes[z] || ''}" data-oq="${li}" data-oz="${esc(z)}" aria-label="Quantité ${esc(colorName(l.color))} taille ${esc(z)}"></label>`).join('')}</div></div>`;
+    const q = piecesC();
+    const prixVisible = P.prix_ht !== undefined;
+    const lEdit = CMD.edit ? (CMD.o.lignes || []).find((x) => ficheIdL(x) === CMD.edit) || {} : {};
+    const puDef = CMD.pu !== undefined ? CMD.pu : (CMD.edit ? (lEdit.pu ?? lEdit.prix_affiche) : P.prix_ht);
+    const s = saisonC();
+    return `<div class="sec">${h2}
+      ${CMD.reassort ? `<div class="okbox">Réassort : composition reprise de la fiche ${esc(CMD.reassort.reference)} v${CMD.reassort.version} de ce client.</div>` : ''}
+      ${CMD.edit ? '<div class="infobox">Modification d’un produit déjà dans la commande : « Mettre à jour » remplace la ligne.</div>' : ''}
+      <div class="order-head">${sil(engine.garmentId)}<div><b>${esc(P.designation || P.reference)}</b><em>${esc(P.reference)}${s ? ' · saison ' + esc(s.code) : ''} · tailles ${esc(tailles.join(' '))}</em><em>${facesUsed().length ? facesUsed().map((x) => `${SIDE_FR[x]} : ${markOf(x) === 'embroidery' ? 'broderie' : 'impression'}`).join(' · ') : 'Produit uni, sans marquage'}</em></div></div>
+      <button class="linkbtn2" data-tab="garment">Changer de référence ou de saison</button>
+      <div class="lbl">Quantité par taille et par couleur</div>
+      ${S.order.lines.map(line).join('')}
+      ${free.length ? (S.addingColor ? `<div class="picker"><div class="lbl" style="margin-top:0">Ajouter une couleur <button class="ib" data-a="ocancel">${ico('x')}</button></div><div class="swatches">${free.map(([n, h]) => `<button class="sw" style="background:${h}" data-oadd="${h}" title="${esc(n)}" aria-label="${esc(n)}"></button>`).join('')}</div></div>` : `<button class="addcolor" data-a="oaddcolor">${ico('plus')} Ajouter une autre couleur</button>`) : ''}
+      ${prixVisible ? `<div class="lbl">Prix unitaire HT <span>prix de la Gestion par défaut, modifiable (tracé)</span></div><div class="prixl"><input type="number" min="0" step="0.001" data-cpu value="${puDef ?? ''}" aria-label="Prix unitaire HT"><small>Prix du produit : ${esc(moneyC(P.prix_ht))}</small></div>` : ''}
+      ${staffBlock()}
+      <div class="lbl">Commentaire</div>
+      <div class="field"><textarea data-ocomment rows="2" maxlength="1000" placeholder="Ex. : prénoms au dos, consignes de marquage…">${esc(S.order.comment)}</textarea></div>
+      <div class="osum"><div class="osum-row"><span data-oq-total>${q} pièce${q > 1 ? 's' : ''}</span><b data-ot-total></b></div>
+        <button class="btn full big" data-a="cmdajouter" ${q < 1 ? 'disabled' : ''}>${ico('cart')}${CMD.edit ? 'Mettre à jour la commande' : 'Ajouter à la commande'}</button>
+        <button class="btn ghost full" data-a="cmdvoir" style="margin-top:8px">Voir la commande (${CMD.o.produits || 0} produit${CMD.o.produits > 1 ? 's' : ''}) · Terminer</button></div>
+      </div>`;
+  }
+  // vues 3D par couleur + aperçus des marquages, envoyés au serveur pour les PDF (VC, FC, FF)
+  async function vuesCommande(couleurs) {
+    const keep = engine.color, sel = engine.selected, camP = engine.camera.position.clone(), camT = engine.controls.target.clone(), keepSide = engine.side;
+    engine.select(null);
+    const vues = {};
+    try {
+      for (const [i, hex] of couleurs.entries()) {
+        busy(true, `Vues 3D ${i + 1}/${couleurs.length} : ${colorName(hex)}…`); engine.setColor(hex);
+        const v = { front: await viewShot('front', 640) };
+        if (engine.g.printAreas.back) v.back = await viewShot('back', 640);
+        v.left = await viewShot('left', 480); v.right = await viewShot('right', 480);
+        vues[colorName(hex)] = v;
+      }
+    } finally { engine.setColor(keep); engine.camera.position.copy(camP); engine.controls.target.copy(camT); engine.controls.update(); if (keepSide !== engine.side) engine.setSide(keepSide); }
+    if (sel && engine.layers.some((l) => l.id === sel)) engine.select(sel);
+    const spec = sheetSpec();
+    for (const sd of Object.keys(spec)) if (spec[sd].mode === 'embroidery') { try { const d = engine.digitizeSide(sd); spec[sd].stitches = Math.max(100, Math.round(d.stitches / 100) * 100); } catch (_) { /* */ } }
+    return { vues, marquages: spec, couleurs: couleurs.map((h) => ({ nom: colorName(h), hex: h })), trims: trimSummary() };
+  }
+  async function cmdAjouter() {
+    if (!cmdModifiable()) { toast('Cette commande ne se modifie plus.', true); return; }
+    const P = produitC();
+    if (!P) { toast('Choisissez la référence produit (étape 1).', true); setTab('garment'); return; }
+    const lines = S.order.lines.filter((l) => Object.values(l.sizes).some((n) => n > 0));
+    if (!lines.length) { toast('Indiquez au moins une quantité.', true); return; }
+    const detail = lines.flatMap((l) => Object.entries(l.sizes).filter(([, n]) => n > 0).map(([z, n]) => ({ couleur: colorName(l.color), taille: z === 'TU' && !(P.taillant || []).includes('TU') ? '' : z, qte: n })));
+    const puEl = $('[data-cpu]'); const pu = puEl && puEl.value !== '' ? Number(String(puEl.value).replace(',', '.')) : undefined;
+    try {
+      const vues = await vuesCommande(lines.map((l) => l.color));
+      busy(true, CMD.edit ? 'Mise à jour de la commande…' : 'Ajout à la commande…');
+      const o = await ficheApi('POST', `/studio/commandes/${CMD.o.id}/lignes`, { version: CMD.o.version, produit_id: P.id, detail, config_studio: engine.serialize(), vignette: await engine.thumbnail(),
+        staff: S.order.staff || '', commentaire: S.order.comment || '', vues, saison_id: CMD.saison || null, modele_id: engine.garmentId, ...(CMD.edit ? { remplacer_ligne_id: CMD.edit } : {}),
+        ...(P.prix_ht !== undefined && pu !== undefined && !Number.isNaN(pu) && pu !== P.prix_ht ? { pu } : {}) });
+      const etait = !!CMD.edit;
+      cmdMaj(o); busy(false);
+      S.order.lines = []; S.order.comment = ''; CMD.edit = null; CMD.pu = undefined; CMD.reassort = null;
+      versErp({ type: 'commande-studio-maj', id: CMD.o.id });
+      modal(`<div class="added"><div class="ok">${ico('check')}</div><h3>${etait ? 'Commande mise à jour' : 'Produit ajouté à la commande'}</h3>
+        <p style="color:var(--ink-2);margin:0 0 14px">${esc(P.designation || P.reference)} : ${detail.reduce((s, x) => s + x.qte, 0)} pièce(s). La commande de ${esc(CMD.o.client_nom)} contient ${CMD.o.produits || 0} produit${CMD.o.produits > 1 ? 's' : ''} (${CMD.o.pieces || 0} pcs).</p>
+        <div class="col"><button class="btn big" data-a="newproduct">${ico('plus')}Ajouter un autre produit</button>
+        <button class="btn ghost big" data-a="cmdvoir">Voir la commande et Terminer</button></div></div>`);
+    } catch (er) { busy(false); toast(er.message, true); }
+  }
+  // Clients : lus dans la Gestion (GET /api/studio/clients)
+  async function cmdClients() {
+    const r = await ficheApi('GET', '/studio/clients'); return Array.isArray(r) ? r : r.clients || [];
+  }
+  let CLIENT_ATTENDU = null; // modale « nouvelle commande » ouverte pendant la création d'un client dans la Gestion
+  // Liste des commandes (filtres client, saison, n° CMD, statut ; tri) + nouvelle commande
+  async function cmdListe() {
+    busy(true, 'Chargement des commandes…');
+    let L = [];
+    try { const r = await ficheApi('GET', '/studio/commandes'); L = Array.isArray(r) ? r : r.commandes || []; await cmdSaisons(); } catch (er) { busy(false); toast(er.message, true); return; }
+    busy(false);
+    const F = { cli: '', sai: '', num: '', st: 'actives', tri: 'maj' };
+    const d = modal(`<h3 style="margin:0 0 6px">Commandes clients</h3>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn" data-a="cmdnouvelle">${ico('plus')}Nouvelle commande</button></div>
+      <div class="grid2f"><div class="field"><input data-fcli placeholder="Client…" aria-label="Filtrer par client"></div>
+        <div class="field"><input data-fnum placeholder="N° CMD…" aria-label="Filtrer par numéro de commande"></div>
+        <div class="field"><select data-fsai aria-label="Saison"><option value="">Toutes les saisons</option>${[...new Set(L.map((o) => o.saison_code).filter(Boolean))].sort().map((s) => `<option>${esc(s)}</option>`).join('')}</select></div>
+        <div class="field"><select data-fst aria-label="Statut"><option value="actives">En cours (préparation, modification, terminée)</option><option value="">Tous les statuts</option>${Object.entries(STATUT_C).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div></div>
+      <div class="field"><select data-ftri aria-label="Trier"><option value="maj">Tri : dernière modification</option><option value="client">Tri : client</option><option value="saison">Tri : saison</option><option value="num">Tri : n° CMD</option></select></div>
+      <div class="cmd-l" data-cl></div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Fermer</button></div>`);
+    $('.modal').classList.add('wide');
+    const dessiner = () => {
+      const n = (x) => String(x || '').toLowerCase();
+      let R = L.filter((o) => (!F.cli || n(o.client_nom).includes(n(F.cli))) && (!F.num || n(numC(o)).includes(n(F.num))) && (!F.sai || o.saison_code === F.sai)
+        && (F.st === 'actives' ? o.statut !== 'abandonnee' : !F.st || o.statut === F.st));
+      const k = { client: (o) => n(o.client_nom), saison: (o) => n(o.saison_code), num: (o) => n(numC(o)) }[F.tri];
+      R = R.slice().sort(k ? (a, b) => k(a).localeCompare(k(b), 'fr') : (a, b) => String(b.maj_le || '').localeCompare(String(a.maj_le || '')));
+      d.querySelector('[data-cl]').innerHTML = R.length ? R.map((o) => `<div class="cmd-it cliq" data-cmdouvrir="${o.id}"><div><b>${esc(o.client_nom)}${numC(o) ? ' · ' + esc(numC(o)) : ''}${o.saison_code ? ' · ' + esc(o.saison_code) : ''}</b>
+        <small>${o.bc_client ? 'BC ' + esc(o.bc_client) + ' · ' : ''}${o.produits || 0} produit${o.produits > 1 ? 's' : ''} · ${o.pieces || 0} pcs${o.maj_le ? ' · modifiée le ' + new Date(o.maj_le).toLocaleDateString('fr-FR') : ''}</small></div><span class="cmd-st">${esc(STATUT_C[o.statut] || o.statut)}</span></div>`).join('')
+        : '<div class="empty">Aucune commande avec ces filtres.</div>';
+    };
+    dessiner();
+    d.oninput = (e) => { const t = e.target; if (t.matches('[data-fcli]')) F.cli = t.value; else if (t.matches('[data-fnum]')) F.num = t.value; else if (t.matches('[data-fsai]')) F.sai = t.value; else if (t.matches('[data-fst]')) F.st = t.value; else if (t.matches('[data-ftri]')) F.tri = t.value; else return; dessiner(); };
+    d.onclick = async (e) => {
+      const it = e.target.closest('[data-cmdouvrir]');
+      if (it) { $('.modal').classList.remove('show'); await cmdOuvrir(+it.dataset.cmdouvrir); return; }
+      const b = e.target.closest('[data-a]'); if (b && b.dataset.a === 'cmdnouvelle') { e.stopPropagation(); cmdNouvelle(); }
+    };
+  }
+  async function cmdNouvelle(clientChoisi) {
+    busy(true, 'Chargement des clients…');
+    let clients = [];
+    try { [clients] = await Promise.all([cmdClients(), cmdSaisons()]); } catch (er) { busy(false); toast(er.message, true); return; }
+    busy(false);
+    const d = modal(`<h3 style="margin:0 0 6px">Nouvelle commande</h3>
+      <p class="note" style="margin:0 0 10px">Une commande = un client, choisi maintenant. Chaque produit ajouté ensuite lui appartient.</p>
+      <div class="lbl" style="margin-top:0">Client <span>obligatoire</span></div>
+      <div class="field"><select data-ncli><option value="">— Choisir le client —</option>${clients.map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(clientChoisi || '') ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></div>
+      <button class="linkbtn2" data-a="cmdnouvclient">${ico('plus')}Nouveau client (formulaire de la Gestion)</button>
+      <div class="grid3c"><div class="field"><select data-nsai aria-label="Saison"><option value="">— Saison —</option>${(CMD.saisons || []).map((s) => `<option value="${s.id}">${esc(s.code)}${s.libelle ? ' — ' + esc(s.libelle) : ''}</option>`).join('')}</select></div>
+        <div class="field"><input data-nbc maxlength="80" placeholder="N° bon de commande client"></div>
+        <div class="field"><input type="date" data-nliv aria-label="Livraison souhaitée"></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn" data-a="cmdcreer">${ico('plus')}Ouvrir la commande</button><button class="btn ghost" data-a="cmdliste">Retour à la liste</button></div>`);
+    $('.modal').classList.add('wide');
+    CLIENT_ATTENDU = (id) => { if ($('.modal').classList.contains('show') && d.isConnected && d.querySelector('[data-ncli]')) cmdNouvelle(id); };
+    d.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'cmdnouvclient') { e.stopPropagation(); versErp({ type: 'nouveau-client', retour: 'studio' }); toast('Le formulaire client s’ouvre dans la Gestion. Après l’enregistrement, revenez ici : la liste se met à jour.'); return; }
+      if (b.dataset.a !== 'cmdcreer') return;
+      e.stopPropagation();
+      const cli = d.querySelector('[data-ncli]').value;
+      if (!cli) { toast('Choisissez le client de la commande.', true); return; }
+      const sai = d.querySelector('[data-nsai]').value, liv = d.querySelector('[data-nliv]').value;
+      try {
+        const o = await ficheApi('POST', '/studio/commandes', { client_id: cli, bc_client: d.querySelector('[data-nbc]').value.trim(), ...(sai ? { saison_id: +sai } : {}), ...(liv ? { livraison: liv } : {}) });
+        CLIENT_ATTENDU = null; $('.modal').classList.remove('show'); cmdMaj(o); CMD.produits = null;
+        toast(`Commande ouverte pour ${CMD.o.client_nom} : choisissez la première référence.`); await newProduct();
+        versErp({ type: 'commande-studio-maj', id: CMD.o.id });
+      } catch (er) { toast(er.message, true); }
+    };
+  }
+  async function cmdOuvrir(id) {
+    busy(true, 'Ouverture de la commande…');
+    try { await cmdCharger(id); S.order.lines = []; CMD.edit = null; CMD.prod = null; CMD.produits = null; toast(`Commande de ${CMD.o.client_nom} ouverte.`); render(); }
+    catch (er) { toast(er.message, true); }
+    busy(false);
+  }
+  // Rouvrir un produit de la commande dans le Studio (composition + quantités)
+  async function cmdEditerLigne(ficheId) {
+    if (!cmdModifiable()) { toast('Commande terminée : « Rouvrir » d’abord.', true); return; }
+    busy(true, 'Ouverture du produit…');
+    try {
+      const r = await ficheApi('GET', `/studio/commandes/${CMD.o.id}/lignes/${ficheId}`);
+      if (r.config_studio && (r.config_studio.layers || r.config_studio.garment)) await engine.load(r.config_studio);
+      await Promise.all([cmdProduits(), cmdSaisons()]);
+      CMD.edit = ficheId; CMD.prod = r.ligne.produit_id; CMD.pu = r.ligne.pu; CMD.saison = r.ligne.saison_id ?? saisonParDefaut(produitC());
+      const parC = {};
+      for (const x of r.ligne.detail || []) { const hex = (PALETTE.find(([n]) => n === x.couleur) || [])[1] || engine.color; (parC[hex.toLowerCase()] ||= {})[x.taille || 'TU'] = x.qte; }
+      S.order.lines = Object.entries(parC).map(([color, sizes]) => ({ color, sizes })); S.order.staff = r.ligne.staff || S.order.staff; S.order.comment = r.ligne.commentaire || '';
+      S.markSeen = true; $('.modal').classList.remove('show'); setTab('order');
     } catch (er) { toast(er.message, true); }
     busy(false);
   }
-  async function ficheEnregistrer(silent) {
-    const v = FICHE.v; if (!v || v.statut !== 'brouillon') return false;
-    busy(true, 'Enregistrement dans la fiche…');
+  // petite fenêtre « motif » (rouvrir, abandonner) — prompt() est bloqué dans certains navigateurs intégrés
+  const demanderMotif = (titre, aide) => new Promise((ok) => {
+    const d = modal(`<h3 style="margin:0 0 6px">${esc(titre)}</h3><p class="note" style="margin:0 0 8px">${esc(aide)}</p>
+      <div class="field"><textarea data-motif rows="3" maxlength="500" placeholder="Motif (3 caractères au moins)"></textarea></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-mok>Valider</button><button class="btn ghost" data-mnon>Annuler</button></div>`);
+    const fin = (v) => { $('.modal').classList.remove('show'); ok(v); };
+    d.onclick = (e) => {
+      if (e.target.closest('[data-mnon]')) return fin(null);
+      if (!e.target.closest('[data-mok]')) return;
+      const v = d.querySelector('[data-motif]').value.trim(); if (v.length < 3) { toast('Motif obligatoire (3 caractères au moins).', true); return; } fin(v);
+    };
+  });
+  // « Terminer » : la même clé d'opération est renvoyée tant que l'appel n'a pas abouti (erreur réseau / serveur) → pas de doublon
+  async function cmdTerminer() {
+    const o = CMD.o; if (!o || !cmdModifiable()) return;
+    if (!(o.produits > 0)) { toast('Ajoutez au moins un produit avant de terminer.', true); return; }
+    if (!confirm(`Terminer la commande de ${o.client_nom} ?\n\nElle part dans Gestion › Commandes, statut « En attente accord client ». Le visuel client (VC) et les fiches (FC, FF) sont produits ; le commercial la valide ensuite.`)) return;
+    if (!CMD.cle || CMD.cle.id !== o.id) CMD.cle = { id: o.id, cle: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)) };
+    busy(true, 'Envoi de la commande dans la Gestion (PDF VC, FC, FF)…');
     try {
-      const r = await ficheApi('PUT', '/fiches/versions/' + v.id, { version_ligne: FICHE.ligne, config_studio: engine.serialize(), vignette: await engine.thumbnail() });
-      const nv = (r.versions || []).find((x) => x.id === v.id); FICHE.ligne = nv ? nv.version_ligne : FICHE.ligne + 1;
-      if (!silent) toast('Composition enregistrée dans la fiche ' + v.reference + '.');
-      try { window.parent.postMessage({ erp: true, type: 'fiche-enregistree', fiche_id: v.fiche_id }, location.origin); } catch (_) { /* */ }
-      return true;
-    } catch (er) { toast(er.message, true); return false; } finally { busy(false); }
+      const r = await ficheApi('POST', `/studio/commandes/${o.id}/terminer`, { version: o.version, cle_operation: CMD.cle.cle });
+      CMD.cle = null; busy(false);
+      try { await cmdCharger(o.id); } catch (_) { cmdMaj(r); }
+      const num = (r && (r.numero || r.numero_cmd)) || numC(CMD.o);
+      toast(`Commande terminée${num ? ' : ' + num : ''}. Elle attend l’accord du client dans Gestion › Commandes.`);
+      versErp({ type: 'commande-studio-maj', id: o.id }); versErp({ type: 'donnees-modifiees', module: 'commercial' });
+      return cmdVoir();
+    } catch (er) {
+      busy(false);
+      if (er.statut && er.statut < 500 && er.code !== 'reseau') CMD.cle = null; // refus définitif : nouvelle clé au prochain essai
+      if (er.code === 'conflit_version') { toast('La commande a changé entre-temps : elle est rechargée, vérifiez puis recommencez.', true); try { await cmdCharger(o.id); } catch (_) { /* */ } return; }
+      toast(absente(er) ? 'Fonction « Terminer » pas encore disponible sur le serveur (mise à jour en cours).' : er.message + (CMD.cle ? ' Vous pouvez recommencer sans risque de doublon.' : ''), true);
+    }
   }
-  ficheBar.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-fiche]'); if (!b) return;
-    if (b.dataset.fiche === 'enr') return ficheEnregistrer(false);
-    if (b.dataset.fiche === 'prop') { if (await ficheEnregistrer(true)) { try { window.parent.postMessage({ erp: true, type: 'fiche-proposer', fiche_id: FICHE.v.fiche_id, version_id: FICHE.v.id }, location.origin); } catch (_) { /* */ } } return; }
-    if (b.dataset.fiche === 'quit') { FICHE.v = null; ficheDessiner(); }
-  });
-  window.addEventListener('message', (e) => {
-    if (e.origin !== location.origin || !e.data || !e.data.erp) return;
-    if (e.data.type === 'fiche-proposee' && FICHE.v && FICHE.v.id === +e.data.version_id) { FICHE.v.statut = 'proposee'; ficheDessiner(); }
-  });
+  // Voir la commande : produits, actions selon le statut, visuels client (VC)
+  async function cmdVoir() {
+    if (!CMD.o) return cmdListe();
+    try { await cmdCharger(CMD.o.id); } catch (er) { toast(er.message, true); return; }
+    const o = CMD.o, modif = cmdModifiable();
+    const lignes = (o.lignes || []).map((l) => `<div class="cmd-it"><div><b>${esc(l.designation || l.reference)} <small style="display:inline">${esc(l.reference)}${l.version ? ' v' + l.version : ''}${l.saison_code ? ' · ' + esc(l.saison_code) : ''}</small></b>
+        <small>${[...new Set((l.detail || []).map((x) => x.couleur))].map(esc).join(', ') || '—'} · ${l.pieces || 0} pcs${(l.pu ?? l.prix_affiche) !== undefined ? ' · ' + esc(moneyC(l.pu ?? l.prix_affiche)) + ' HT / pièce' : ''}${l.staff ? ' · staff ' + esc(l.staff) : ''}</small></div>
+        ${modif ? `<button class="lien" data-cedit="${ficheIdL(l)}">Modifier</button><button class="ib" data-cdel="${ficheIdL(l)}" title="Retirer de la commande">${ico('x')}</button>` : ''}</div>`).join('');
+    const docs = (o.documents_vc || o.visuels || []).filter((v) => v.url || v.indice);
+    const d = modal(`<div class="atl"><h3 style="margin:0 0 4px">Commande · ${esc(o.client_nom)} <span class="cmd-st">${esc(STATUT_C[o.statut] || o.statut)}</span></h3>
+      <p class="lead" style="color:var(--ink-2);margin:0 0 10px">${numC(o) ? '<b>' + esc(numC(o)) + '</b> · ' : ''}${o.saison_code ? 'saison ' + esc(o.saison_code) + ' · ' : ''}${o.bc_client ? 'BC ' + esc(o.bc_client) + ' · ' : ''}${o.livraison ? 'livraison ' + esc(isoToFr(o.livraison)) + ' · ' : ''}${o.produits || 0} produit${o.produits > 1 ? 's' : ''} · ${o.pieces || 0} pcs</p>
+      ${o.statut === 'en_modification' ? `<div class="infobox">En modification${o.rouvert_motif ? ' : « ' + esc(o.rouvert_motif) + ' »' : ''}. « Terminer » crée de nouvelles versions, avec le même numéro de commande.</div>` : ''}
+      ${o.statut === 'terminee' ? '<div class="okbox">Commande dans Gestion › Commandes, « En attente accord client ». Le commercial la valide après l’accord du client.</div>' : ''}
+      <div class="cmd-l">${lignes || '<div class="empty">Aucun produit. Composez un produit puis « Ajouter à la commande » (étape 4).</div>'}</div>
+      ${docs.length ? `<div class="lbl">Visuels client (VC)</div><div>${docs.map((v) => `<button class="chip" data-cvc="${esc(v.url || `/api/studio/commandes/${o.id}/visuel/${v.indice}`)}">VC ${esc(v.indice ? 'V' + v.indice : v.version ? 'v' + v.version : '')}</button>`).join(' ')}</div>` : ''}
+      <div class="cmd-act">
+        ${modif ? `<button class="btn" data-a="newproduct">${ico('plus')}Ajouter un produit</button>` : ''}
+        ${modif ? `<button class="btn" data-cact="terminer" ${o.produits ? '' : 'disabled'}>${ico('check')}Terminer</button>` : ''}
+        ${o.statut === 'terminee' ? '<button class="btn ghost" data-cact="rouvrir">Rouvrir (modifier)</button>' : ''}
+        ${o.statut !== 'abandonnee' ? '<button class="btn ghost" data-cact="abandon">Abandonner</button>' : ''}
+        <button class="btn ghost" data-a="cmdliste">Toutes les commandes</button>
+        <button class="btn ghost" data-close>Fermer</button></div>
+      <p class="note" style="margin-top:10px">Visuel client (VC) : prix unitaire net, sans quantités. Les fiches FC et FF se trouvent dans la Gestion, avec la commande.</p></div>`);
+    $('.modal').classList.add('wide', 'xwide');
+    d.onclick = async (e) => {
+      const t = e.target.closest('button'); if (!t) return; const ds = t.dataset;
+      try {
+        if (ds.cedit) return cmdEditerLigne(+ds.cedit);
+        if (ds.cdel) { if (!confirm('Retirer ce produit de la commande ?')) return; cmdMaj(await ficheApi('DELETE', `/studio/commandes/${o.id}/lignes/${ds.cdel}?version=${o.version}`)); return cmdVoir(); }
+        if (ds.cvc) { const w = window.open(ds.cvc, '_blank'); if (!w) toast('Autorisez les fenêtres pour ouvrir le PDF.', true); return; }
+        if (ds.cact === 'terminer') return cmdTerminer();
+        if (ds.cact === 'rouvrir') {
+          const motif = await demanderMotif('Rouvrir la commande', 'Pourquoi la modifier ? (demande du client, erreur…) Le motif est tracé.'); if (!motif) return;
+          cmdMaj(await ficheApi('POST', `/studio/commandes/${o.id}/rouvrir`, { version: o.version, motif }));
+          toast('Commande rouverte : modifiez les produits, puis « Terminer ».'); versErp({ type: 'commande-studio-maj', id: o.id }); return cmdVoir();
+        }
+        if (ds.cact === 'abandon') {
+          const motif = await demanderMotif('Abandonner la commande', o.commande_id ? 'La commande est déjà dans la Gestion : elle y sera annulée selon les règles de la Gestion (jamais supprimée).' : 'La commande reste dans l’historique.'); if (!motif) return;
+          await ficheApi('POST', `/studio/commandes/${o.id}/abandonner`, { version: o.version, motif });
+          toast('Commande abandonnée : elle reste dans l’historique.'); CMD.o = null; memoCmd(null); dessinerEtapes(); versErp({ type: 'commande-studio-maj', id: o.id }); return;
+        }
+      } catch (er) {
+        busy(false);
+        if (er.code === 'commande_engagee') toast('Commande déjà engagée (BL, facture ou OF) : elle ne peut plus être rouverte ici.', true);
+        else if (er.code === 'conflit_version') { toast('La commande a changé entre-temps : elle est rechargée.', true); cmdVoir(); }
+        else toast(er.message, true);
+      }
+    };
+  }
+  async function cmdChoixProduit(id) {
+    CMD.prod = id ? +id : null; CMD.pu = undefined; CMD.reassort = null;
+    const P = produitC();
+    CMD.saison = P ? saisonParDefaut(P) : null;
+    const mods = modelesDe(P);
+    if (mods.length === 1 && engine.garmentId !== mods[0]) { try { await engine.setGarment(mods[0]); variantBar(); } catch (er) { toast(er.message, true); } }
+    // réassort : si ce client a déjà une fiche pour ce produit, proposer de repartir de sa dernière composition
+    if (P && CMD.o && !CMD.edit) {
+      try {
+        const r = await ficheApi('GET', `/studio/fiche-client?client_id=${encodeURIComponent(CMD.o.client_id)}&produit_id=${P.id}`);
+        if (r.fiche && r.fiche.config_studio && (r.fiche.config_studio.layers || []).length && confirm(`${CMD.o.client_nom} a déjà une fiche pour ${P.designation || P.reference} (v${r.fiche.version}).\n\nRepartir de cette composition (logos, marquage) ?`)) {
+          await engine.load(r.fiche.config_studio); CMD.reassort = r.fiche; S.markSeen = true;
+        }
+      } catch (_) { /* facultatif */ }
+    }
+    render(); dessinerEtapes();
+  }
+  // 0.21.0 : retour des Paramètres produit 3D — un modèle tout juste ajouté et relié doit être proposé sans recharger le Studio
+  async function relireCatalogue() {
+    try {
+      if (!DESK || !DESK.catalogue) return;
+      const c = (await DESK.catalogue.get()).catalogue || {};
+      if (!Array.isArray(c.catalog) || !c.catalog.length) return;
+      if (Array.isArray(c.families)) for (const e of c.catalog) { const f = c.families.find((x) => x.key === e.family && x.section === e.section); if (f) { e.familyLabel = f.label; if (f.icon) e.familyIcon = f.icon; } }
+      cfg.catalog = c.catalog; cfg.models = c.models || {}; cfg.families = c.families || cfg.families;
+      applyCatalog(c.catalog.filter((e) => !e.hidden));
+      Object.assign(engine.opts.models, c.models || {});
+      if (SHOP && c.shop && c.shop.articles) Object.assign(SHOP.articles, c.shop.articles);
+    } catch (_) { /* le Studio garde son catalogue actuel */ }
+  }
+  if (ERPC) {
+    const actionsCmd = new Set(['cmdliste', 'cmdvoir', 'cmdchoisir', 'cmdajouter', 'cmdajmodele']);
+    app.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-cmodele]');
+      if (m) { e.stopPropagation(); engine.setGarment(m.dataset.cmodele).then(() => { variantBar(); render(); }).catch((er) => toast(er.message, true)); return; }
+      const t = e.target.closest('[data-a]'); if (!t || !actionsCmd.has(t.dataset.a)) return;
+      e.stopPropagation();
+      const a = t.dataset.a;
+      if (a === 'cmdliste') cmdListe();
+      else if (a === 'cmdvoir') cmdVoir();
+      else if (a === 'cmdchoisir') cmdNouvelle();
+      else if (a === 'cmdajouter') cmdAjouter();
+      else if (a === 'cmdajmodele') {
+        // 0.21.0 : plus aucune création de produit depuis le Studio — on relie un modèle 3D à la référence existante
+        const P = produitC(); if (!P) return;
+        $('.modal').classList.remove('show');
+        versErp({ type: 'relier-reference', produit_id: P.id, reference: P.reference });
+      }
+    }, true);
+    app.addEventListener('change', (e) => {
+      if (e.target.matches('[data-cprod]')) cmdChoixProduit(e.target.value);
+      else if (e.target.matches('[data-csaison]')) { CMD.saison = e.target.value ? +e.target.value : null; dessinerEtapes(); }
+    });
+    app.addEventListener('input', (e) => { if (e.target.matches('[data-cpu]')) CMD.pu = e.target.value === '' ? undefined : Number(String(e.target.value).replace(',', '.')); });
+    // messages de l'ERP
+    window.addEventListener('message', async (e) => {
+      if (e.origin !== location.origin || !e.data || !e.data.erp) return;
+      const ty = e.data.type;
+      if (ty === 'ouvrir-commande' && e.data.id) { $('.modal').classList.remove('show'); await cmdOuvrir(+e.data.id); if (e.data.voir) cmdVoir(); }
+      if (ty === 'produit-cree' && e.data.produit_id) { await cmdProduits(true); await cmdChoixProduit(e.data.produit_id); toast(`Produit ${e.data.reference || ''} prêt : il est sélectionné.`); setTab('garment'); }
+      if (ty === 'modele-3d-maj') { await relireCatalogue(); await cmdProduits(true); render(); }
+      if (ty === 'nouvelle-commande') cmdNouvelle();
+      if ((ty === 'client-cree' || ty === 'clients-maj') && CLIENT_ATTENDU) { const f = CLIENT_ATTENDU; CLIENT_ATTENDU = null; f(e.data.client_id || e.data.id || ''); }
+    });
+    // démarrage : ?commande=<id> (depuis la Gestion), sinon la dernière commande de la session, sinon la liste des commandes
+    (async () => {
+      let id = null;
+      try { id = +(new URLSearchParams(location.search).get('commande') || 0) || null; } catch (_) { /* */ }
+      if (!id) { try { id = +(sessionStorage.getItem('erp.commande') || 0) || null; } catch (_) { /* */ } }
+      if (id) { try { await cmdCharger(id); } catch (er) { CMD.o = null; memoCmd(null); toast(er.message, true); } }
+      dessinerEtapes();
+      if (!CMD.o) cmdListe();
+      else if (S.tab === 'garment') render();
+    })();
+  }
+  if (ERPF) {
+    app.classList.add('erpf');
+    const actionsFiche = new Set(['fapercu', 'moremenu', 'mcatalogue']);
+    app.addEventListener('click', (e) => { const t = e.target.closest('[data-a]'); if (t && actionsFiche.has(t.dataset.a)) { e.stopPropagation(); ficheAction(t.dataset.a).catch(er => toast(er.message, true)); } }, true);
+    engine.on('layer', () => dessinerEtapes());
+    dessinerEtapes();
+  }
   FICHE_OUVRIR = ficheOuvrir;
   FICHE_PRET();
   return { engine, setTab, cfg, makeZip };

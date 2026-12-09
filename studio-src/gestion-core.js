@@ -32,7 +32,10 @@ export async function ensureClient(D, name, extra = {}) {
   if (!c) c = await D.db.put('clients', { name, contact: '', address: '', city: '', phone: '', email: '', mf: '', ...extra });
   return c;
 }
-export const clientSnap = (c) => (c ? { id: c.id, name: c.name, contact: c.contact || '', address: c.address || '', city: c.city || '', phone: c.phone || '', email: c.email || '', mf: c.mf || '' } : { name: '' });
+// 0.17.2 : adresse du siège social (address / city) et adresse de livraison (liv_address / liv_city), avec le choix de
+// l'adresse imprimée sur la facture (doc_facture) et sur le BL (doc_bl) : 'siege' | 'livraison' | 'les_deux'.
+export const clientSnap = (c) => (c ? { id: c.id, name: c.name, contact: c.contact || '', address: c.address || '', city: c.city || '', phone: c.phone || '', email: c.email || '', mf: c.mf || '',
+  liv_address: c.liv_address || '', liv_city: c.liv_city || '', doc_facture: c.doc_facture || 'siege', doc_bl: c.doc_bl || 'livraison' } : { name: '' });
 
 /** Lignes de commande à partir des produits créés dans le studio (une ligne par couleur et par taille). */
 export function linesFromItems(items) {
@@ -95,13 +98,14 @@ export function invoiceState(inv) {
 export function orderState(db, o) {
   const inv = invoicesOf(db, o), d = deliveryState(db, o);
   if (o.status === 'annulee') return 'annulee';
+  if (o.status === 'attente_accord') return 'attente_accord'; // 0.20.0 : commande terminée dans le Studio, en attente de l'accord du client
   if (inv.length && inv.every((i) => invoiceState(i) === 'payee') && (d.state === 'done' || d.state === 'none')) return 'soldee';
   if (inv.length) return 'facturee';
   if (d.state === 'done') return 'livree';
   if (d.state === 'partial') return 'partielle';
   return 'en_cours';
 }
-export const STATE_LABEL = { en_cours: 'En cours', partielle: 'Livrée en partie', livree: 'Livrée', facturee: 'Facturée', soldee: 'Soldée', annulee: 'Annulée', payee: 'Payée', impayee: 'Non payée', partielle_f: 'Payée en partie', annule: 'Annulé', livre: 'Livré', brouillon: 'Brouillon' };
+export const STATE_LABEL = { attente_accord: 'En attente accord client', en_cours: 'En cours', partielle: 'Livrée en partie', livree: 'Livrée', facturee: 'Facturée', soldee: 'Soldée', annulee: 'Annulée', payee: 'Payée', impayee: 'Non payée', partielle_f: 'Payée en partie', annule: 'Annulé', livre: 'Livré', brouillon: 'Brouillon' };
 
 /** Prépare les lignes d'une facture : regroupe par désignation, staff, couleur et prix unitaire. */
 export function groupInvoiceLines(orderLines, qtyById) {

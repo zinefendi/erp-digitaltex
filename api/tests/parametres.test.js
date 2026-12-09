@@ -150,12 +150,12 @@ test('droits : tous lisent, seul le Super admin modifie ; la Comptabilité lit l
 
 test('accueil : modules selon les droits, chiffres d’administration réservés', async () => {
   const a = (await appel('GET', '/api/accueil', { jeton: J.admin })).json();
-  assert.equal(a.modules.length, 11);
-  assert.deepEqual(a.modules.map((m) => m.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(a.modules.length, 13);
+  assert.deepEqual(a.modules.map((m) => m.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   assert.equal(a.modules.find((m) => m.code === 'parametres').actif, true);
   assert.equal(a.comptes.actifs, 4); assert.ok(a.securite);
   const at = (await appel('GET', '/api/accueil', { jeton: J.atelier })).json();
-  assert.deepEqual(at.modules.map((m) => m.code), ['infographie', 'commercial', 'production', 'bom', 'stock_mp', 'stock_pf']);
+  assert.deepEqual(at.modules.map((m) => m.code), ['infographie', 'commercial', 'production', 'bom', 'stock_mp', 'stock_pf', 'rh']);
   assert.equal(at.comptes, undefined); assert.equal(at.securite, undefined); assert.equal(at.societe_a_completer, undefined);
   const co = (await appel('GET', '/api/accueil', { jeton: J.compta })).json();
   assert.ok(co.modules.some((m) => m.code === 'paie'), 'journal de paie en lecture');

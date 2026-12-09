@@ -32,6 +32,9 @@ async function lancerOFCommande(c, req, commandeId, { date_livraison = null } = 
   const cmd = (await c.query(`select id, donnees from commercial.documents where collection = 'orders' and id = $1`, [commandeId])).rows[0];
   if (!cmd) throw leve('commande_introuvable', 'Commande introuvable.', 404);
   if (['annule', 'annulee'].includes(cmd.donnees.status)) throw leve('commande_annulee', 'Cette commande est annulée : elle ne lance pas d’OF.');
+  // 0.20.0 : une commande du Studio en attente de l'accord client ne lance aucun OF (validation d'abord, puis lancement manuel — 12.6)
+  if (cmd.donnees.status === 'attente_accord') throw leve('attente_accord', `La commande ${cmd.donnees.number} attend l’accord du client : validez-la avant de lancer la production.`, 409);
+  const TQ = require('./techniques');
   const parRef = new Map();
   for (const l of cmd.donnees.lines || []) {
     if (!/^[A-Z]+[0-9]{3}[0-9]{2}[BEFHU]$/.test(String(l.article || ''))) continue;
@@ -44,31 +47,66 @@ async function lancerOFCommande(c, req, commandeId, { date_livraison = null } = 
     const p = (await c.query('select * from pf.produits where reference = $1 and annule = false', [ref])).rows[0];
     if (!p) { bloques.push({ reference: ref, motif: 'produit fini introuvable' }); continue; }
     const deja = (await c.query(`select numero from prod.of where commande_id = $1 and produit_id = $2 and statut <> 'annule' limit 1`, [cmd.id, p.id])).rows[0];
-    if (deja) { bloques.push({ reference: ref, motif: `OF déjà lancé (${deja.numero})` }); continue; }
-    const bom = await PR.bomActive(c, p.id), gamme = await PR.gammeActive(c, p.id);
+    if (deja) { bloques.push({ reference: ref, designation: p.designation || '', produit_id: p.id, motif: `OF déjà lancé (${deja.numero})` }); continue; }
+    let bom = await PR.bomActive(c, p.id), gamme = await PR.gammeActive(c, p.id);
+    if (!bom || !gamme) { // 0.21.5 : la fiche produit fait foi si aucune version active n'existe encore
+      const reprise = await PR.assurerVersionsDepuisFiche(c, p, req.utilisateur.id);
+      if (reprise.bom || reprise.gamme) {
+        if (!bom) bom = await PR.bomActive(c, p.id);
+        if (!gamme) gamme = await PR.gammeActive(c, p.id);
+        await S.auditer(c, req, 'versions_depuis_fiche', { entite: 'produit_fini', entiteId: ref, details: reprise });
+      }
+    }
     if (!bom || !gamme) {
       const motif = !bom && !gamme ? 'pas de nomenclature ni de gamme active' : !bom ? 'pas de nomenclature active' : 'pas de gamme active';
-      bloques.push({ reference: ref, motif });
+      bloques.push({ reference: ref, designation: p.designation || '', produit_id: p.id, motif });
       await S.auditer(c, req, 'of_lancement_bloque', { entite: 'commande', entiteId: cmd.donnees.number, details: { produit: ref, motif } });
       continue;
     }
     const taillant = (p.taillant || []).map(String);
     const tc = [...g.tc].map(([k, q]) => { const [taille, couleur] = JSON.parse(k); return { taille, couleur, qte: q }; }).filter((x) => x.qte > 0);
     const hors = tc.find((x) => taillant.length && !taillant.includes(x.taille));
-    if (hors) { bloques.push({ reference: ref, motif: `taille « ${hors.taille} » absente du taillant` }); continue; }
+    if (hors) { bloques.push({ reference: ref, designation: p.designation || '', produit_id: p.id, motif: `taille « ${hors.taille} » absente du taillant` }); continue; }
     const besoins = await PR.construireBesoins(c, { produit_id: p.id, tailles_couleurs: tc, bom_version_id: bom.id });
     const ca = (await c.query('select libelle from pf.codes_article where code = $1', [p.code_article])).rows[0];
     const num = (await c.query("select parametres.attribuer_numero('of', current_date) n")).rows[0].n;
-    const fv = g.fiche_version_id || (await c.query(`select v.id from fiches.versions v join fiches.fiches f on f.id = v.fiche_id where f.produit_id = $1 and v.statut in ('validee', 'en_production') order by v.numero desc limit 1`, [p.id])).rows[0]?.id || null;
+    // 0.20.0 : commande du Studio → version technique VALIDÉE de (commande, produit) ; sinon (anciennes commandes) fiche 0.15–0.19
+    const tv = await TQ.versionPourOF(c, cmd.id, p.id);
+    const fv = tv ? null : (g.fiche_version_id || (await c.query(`select v.id from fiches.versions v join fiches.fiches f on f.id = v.fiche_id where f.produit_id = $1 and v.statut in ('validee', 'en_production') order by v.numero desc limit 1`, [p.id])).rows[0]?.id || null);
     const of = (await c.query(`insert into prod.of (numero, commande_id, commande_numero, client_id, client_nom, produit_id, tailles_couleurs, date_livraison,
-        bom_version_id, gamme_version_id, besoins, fiche, produit_version, fiche_version_id, cree_par)
-      values ($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12,$13,$14,$15) returning id`,
+        bom_version_id, gamme_version_id, besoins, fiche, produit_version, fiche_version_id, cree_par, technique_version_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
       [num, String(cmd.id), String(cmd.donnees.number || ''), String(cmd.donnees.client?.id || ''), String(cmd.donnees.client?.name || ''), p.id, JSON.stringify(tc),
-        date_livraison || cmd.donnees.delivery || null, besoins.bom_version_id, gamme.id, JSON.stringify(besoins.lignes), JSON.stringify(PR.ficheSansPrix(p, ca?.libelle)), p.version, fv, req.utilisateur.id])).rows[0];
+        date_livraison || cmd.donnees.delivery || null, besoins.bom_version_id, gamme.id, JSON.stringify(besoins.lignes), JSON.stringify(PR.ficheSansPrix(p, ca?.libelle)), p.version, fv, req.utilisateur.id, tv])).rows[0];
     await c.query(`insert into prod.of_parties (of_id, partie, etat) values ($1, 1, 'en_attente'), ($1, 2, $2), ($1, 3, 'en_attente')`, [of.id, (p.marquages || []).length ? 'en_attente' : 'sans_objet']);
     const reservations = await PR.reserverPourOF(c, req.utilisateur, num, besoins.lignes);
-    if (fv) await c.query(`update fiches.versions set statut = 'en_production' where id = $1 and statut = 'validee'`, [fv]);
+    await require('./circuit').initialiserV2(c, of.id, p);   // 0.22.0 : produit rattaché à un atelier → circuit par étapes
+    // 0.21.0 : l'ancienne fiche (0.15–0.19, schéma fiches en LECTURE SEULE) n'est plus modifiée : l'OF la référence
+    // (prod.of.fiche_version_id) et sa FF est indexée dans techniques.documents (FU.produire).
+    if (tv) await TQ.passerEnProduction(c, cmd.id, p.id);
     await CB.creerCodesProduit(c, req.utilisateur, p.id, [...new Set(tc.map((x) => x.couleur).filter(Boolean))]);
+    // 0.18.0 : fiche de fabrication (FF, gabarit unique) de l'OF : n° OF + QR de l'OF, aucun prix ; rangée dans l'OF et indexée
+    try {
+      const FU = require('./fiches-uniques');
+      const ofR = (await c.query('select * from prod.of where id = $1', [of.id])).rows[0];
+      if (tv) {
+        // FF de l'OF (techniques) : n° + QR de l'OF, quantités de l'OF, composition figée de la version validée ; aucun prix
+        const T = await TQ.lignesOFTechnique(c, ofR);
+        await FU.produireTechnique(c, req, 'FF', { entete: { commande: String(cmd.donnees.number || ''), client: String(cmd.donnees.client?.name || ''), bc_client: cmd.donnees.clientPO || '',
+          livraison: date_livraison || cmd.donnees.delivery || '', date_creation: jour(), of_numero: num, of_id: Number(of.id), valide: T.valide, statut_txt: 'OF lancé' },
+        lignes: T.lignes, nom: `Fiche ${ref} - ${num}.pdf`, cible_type: 'of', cible_id: of.id,
+        index: { client_id: String(cmd.donnees.client?.id || ''), client_nom: String(cmd.donnees.client?.name || ''), commande_id: String(cmd.id), commande_numero: String(cmd.donnees.number || ''),
+          saison_code: cmd.donnees.saison?.code || '', of_id: Number(of.id), of_numero: num, origine: 'lancement_of' } });
+      } else {
+      const { fiche, ligne } = await FU.lignesOF(c, ofR);
+      await FU.produire(c, req, 'FF', { entete: { commande: String(cmd.donnees.number || ''), client: String(cmd.donnees.client?.name || ''), bc_client: cmd.donnees.clientPO || '',
+        livraison: date_livraison || cmd.donnees.delivery || '', date_creation: jour(), of_numero: num, of_id: Number(of.id),
+        valide: fiche && fiche.valide_par_nom ? { par: fiche.valide_par_nom, le: new Date(fiche.valide_le).toISOString().slice(0, 10) } : null, statut_txt: 'OF lancé' },
+      lignes: [ligne], nom: `Fiche ${ref} - ${num}.pdf`, cible_type: 'of', cible_id: of.id,
+      index: { client_id: String(cmd.donnees.client?.id || ''), client_nom: String(cmd.donnees.client?.name || ''), commande_id: String(cmd.id), commande_numero: String(cmd.donnees.number || ''),
+        saison_code: cmd.donnees.saison?.code || '', of_id: Number(of.id), of_numero: num, origine: 'lancement_of' } });
+      }
+    } catch (e) { if (process.env.ERP_DEBUG_ERR) console.error('fiche FF de l’OF', e); throw e; }
     await S.auditer(c, req, 'of_cree', { entite: 'of', entiteId: num, details: { commande: cmd.donnees.number, produit: ref, pieces: tc.reduce((s, x) => s + x.qte, 0), reservations: reservations.length, origine: 'validation commande' } });
     lances.push({ id: Number(of.id), numero: num, reference: ref });
   }
@@ -84,19 +122,38 @@ async function donneesOF(c, ofId) {
   const opt = Object.fromEntries((await c.query(`select code, valeur from parametres.options where code like 'etiq_%'`)).rows.map((x) => [x.code, x.valeur]));
   // tissu principal : 1re ligne de la BOM de l'OF dont l'article est de famille tissu
   const bom = await PR.bomActive(c, of.produit_id, of.bom_version_id);
-  let tissu = null;
-  for (const l of (bom && bom.lignes) || []) {
+  const lignes = (bom && bom.lignes) || [];
+  const designations = lignes.map((l) => String(l.designation || '').trim()).filter(Boolean);
+  let tissu = null, tissuPar = null;
+  // 1) la ligne de nomenclature est reliée à une fiche article : on lit sa famille
+  for (const l of lignes) {
     if (!l.article_id) continue;
     const a = (await c.query(`select id, donnees from registres.fiches where id = $1`, [l.article_id])).rows[0];
-    if (a && /tissu/i.test(String(a.donnees.famille || ''))) { tissu = a; break; }
+    if (a && /tissu/i.test(String(a.donnees.famille || ''))) { tissu = a; tissuPar = 'lien'; break; }
   }
-  return { of, opt, tissu };
+  // 2) 0.21.8 : les nomenclatures reprises de la fiche produit sont souvent du texte libre (« Molleton ») sans lien
+  // vers un article. On rapproche alors le tissu par sa désignation exacte, à condition qu'il ait une composition.
+  // Aucune donnée n'est inventée : la composition vient toujours de la fiche tissu.
+  if (!tissu) {
+    for (const lib of designations) {
+      const a = (await c.query(`select id, donnees from registres.fiches
+        where lower(btrim(donnees->>'designation')) = lower(btrim($1))
+          and donnees->>'famille' ilike '%tissu%' and jsonb_typeof(donnees->'fibres') = 'array'
+        order by id limit 1`, [lib])).rows[0];
+      if (a) { tissu = a; tissuPar = 'designation'; break; }
+    }
+  }
+  return { of, opt, tissu, tissuPar, designations };
 }
 
 /** Génère (ou complète) les étiquettes d'un OF ; idempotent : mêmes codes à la régénération. */
 async function genererEtiquettes(c, req, ofId) {
-  const { of, opt, tissu } = await donneesOF(c, ofId);
-  if (!tissu) throw leve('tissu_absent', `${of.reference} : aucune matière de famille « Tissu » dans la nomenclature de l’OF ${of.numero}.`);
+  const { of, opt, tissu, designations } = await donneesOF(c, ofId);
+  if (!tissu) {
+    const noms = designations.length ? designations.map((d) => `« ${d} »`).join(', ') : '—';
+    throw leve('tissu_absent', `${of.reference} : aucune composition de tissu trouvée. Nomenclature de l’OF ${of.numero} : ${noms}. `
+      + `Créez la fiche article de famille « Tissu » portant ce nom (Stock MP › Articles matières), saisissez ses fibres et son entretien (Stock MP › Composition des tissus), puis relancez la génération.`);
+  }
   const fibres = tissu.donnees.fibres, ent = tissu.donnees.entretien;
   if (!Array.isArray(fibres) || !fibres.length) throw leve('composition_manquante', `Composition manquante pour l’article MP ${tissu.donnees.code || tissu.donnees.designation} (fibres %).`);
   try { E.nettoyerFibres(fibres); E.nettoyerEntretien(ent); } catch (e) { throw leve(e.code || 'composition_manquante', `${tissu.donnees.code || tissu.donnees.designation} : ${e.message}`); }
@@ -213,8 +270,11 @@ async function pdfPlanche(etiquettes, format = 'planche') {
 
 module.exports = async function routesEtiquettes(app) {
   // Lancer les OF d'une commande validée (aussi appelé à la validation commerciale)
+  // 0.17.0 (décision 12.6) : le commercial lance la production APRÈS la validation (même contrôle que lancerOFCommande :
+  // production.of › créer OU production.etiquettes › créer, que le commercial possède depuis 0.15.0).
   app.post('/api/prod/commandes/:id/lancer-of', {
-    preHandler: exige('production.of', 'creer'),
+    preHandler: async (req, reply) => { const r = await S.exigerConnexion()(req, reply); if (reply.sent) return r;
+      if (!D.peut(req.droits, 'production.of', 'creer') && !D.peut(req.droits, 'production.etiquettes', 'creer')) return reply.code(403).send({ erreur: 'interdit', message: 'Vos droits ne permettent pas de lancer des OF.' }); },
     schema: { params: { type: 'object', properties: { id: { type: 'string', maxLength: 60 } } }, body: { type: 'object', additionalProperties: false, properties: { date_livraison: { type: 'string', format: 'date' } } } },
   }, async (req, reply) => transaction((c) => lancerOFCommande(c, req, req.params.id, req.body || {})).catch(capte(reply)));
 
@@ -303,7 +363,7 @@ module.exports = async function routesEtiquettes(app) {
     if (!(D.peut(req.droits, 'production.of', 'lire') || D.peut(req.droits, 'commercial.commandes', 'lire') || D.peut(req.droits, 'production.etiquettes', 'lire')))
       return erreur(reply, 403, 'interdit', 'Vos droits ne permettent pas de consulter la traçabilité.');
     const e = (await pool.query(`select e.*, o.numero of_numero, o.statut of_statut, o.commande_id, o.commande_numero, o.client_nom, to_char(o.date_livraison, 'YYYY-MM-DD') livraison_promise,
-        o.fiche_version_id, p.designation, ca.libelle article from prod.etiquettes e join prod.of o on o.id = e.of_id join pf.produits p on p.id = e.produit_id
+        o.fiche_version_id, o.technique_version_id, p.designation, ca.libelle article from prod.etiquettes e join prod.of o on o.id = e.of_id join pf.produits p on p.id = e.produit_id
         left join pf.codes_article ca on ca.code = p.code_article where e.code = $1`, [req.params.code.toUpperCase()])).rows[0];
     if (!e) return erreur(reply, 404, 'introuvable', 'Code d’étiquette inconnu.');
     const parties = (await pool.query('select partie, etat from prod.of_parties where of_id = $1 order by partie', [e.of_id])).rows;
@@ -317,7 +377,8 @@ module.exports = async function routesEtiquettes(app) {
       and exists (select 1 from commercial.documents o, jsonb_array_elements(o.donnees->'lines') ol, jsonb_array_elements(donnees->'lines') bl
         where o.collection = 'orders' and o.id = $1 and ol->>'id' = bl->>'lineId' and ol->>'article' = $2 and coalesce(ol->>'size', '') = $3 and coalesce(ol->>'color', '') = $4)
       order by donnees->>'date'`, [e.commande_id, e.reference, e.taille, e.couleur])).rows;
-    const fv = e.fiche_version_id ? (await pool.query('select numero, pdf_valide_id, valide_par_nom, to_char(valide_le, \'YYYY-MM-DD\') valide_le from fiches.versions where id = $1', [e.fiche_version_id])).rows[0] : null;
+    const fv = e.technique_version_id ? (await pool.query('select numero, pdf_ff_id pdf_valide_id, valide_par_nom, to_char(valide_le, \'YYYY-MM-DD\') valide_le from techniques.versions where id = $1', [e.technique_version_id])).rows[0]
+      : e.fiche_version_id ? (await pool.query('select numero, pdf_valide_id, valide_par_nom, to_char(valide_le, \'YYYY-MM-DD\') valide_le from fiches.versions where id = $1', [e.fiche_version_id])).rows[0] : null;
     await S.auditer(pool, req, 'tracabilite_consultee', { entite: 'etiquette', entiteId: e.code });
     return { code: e.code, type: e.type, reference: e.reference, designation: e.designation || e.article, taille: e.taille, couleur: e.couleur, code_barres: e.code_barres,
       commande: e.commande_numero, client: e.client_nom, of: { numero: e.of_numero, statut: e.of_statut, parties },

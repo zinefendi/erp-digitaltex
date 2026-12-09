@@ -351,7 +351,10 @@ module.exports = async function routesCompta(app) {
   });
 
   // ================================================================ COMPTABILITÉ FOURNISSEURS (module 4)
-  const fournisseur = async (c, id) => (await c.query(`select id, donnees, actif from registres.fiches where id = $1 and registre = 'fournisseurs'`, [id])).rows[0];
+  const fournisseur = async (c, id) => {
+    await require('./fournisseurs').verrouCategories(c);
+    return (await c.query(`select id, donnees, actif from registres.fiches where id = $1 and registre = 'fournisseurs' for update`, [id])).rows[0];
+  };
 
   app.get('/api/compta/fournisseurs/factures', { preHandler: exige('compta_fournisseurs.factures', 'lire', ['achats']) }, async () => {
     const r = await pool.query(`select f.*, to_char(f.date, 'YYYY-MM-DD') date, to_char(f.echeance, 'YYYY-MM-DD') echeance, u.identifiant cree_par_id, v.identifiant valide_par_id,
@@ -381,6 +384,7 @@ module.exports = async function routesCompta(app) {
       return await transaction(async (c) => {
         const fo = await fournisseur(c, b.fournisseur_id);
         if (!fo) return erreur(reply, 404, 'introuvable', 'Fournisseur introuvable.');
+        if (!fo.actif) return erreur(reply, 400, 'fournisseur_inactif', 'Ce fournisseur est désactivé : aucune nouvelle facture ni modification de facture. Les dettes existantes restent réglables.');
         const v = [b.fournisseur_id, fo.donnees.nom, fo.donnees.mf || '', b.reference.trim(), b.date, b.echeance || null, b.devise || 'DT', b.categorie || 'achats', b.compte_charge || '',
           JSON.stringify(T.lignes), T.ht, T.tva, T.timbre, T.net, (b.note || '').trim(), req.utilisateur.id];
         if (!id) {

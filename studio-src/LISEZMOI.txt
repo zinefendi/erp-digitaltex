@@ -23,3 +23,14 @@ ERP 0.13.0 :
 - docs-dt.js : impression groupée par BL + récapitulatif (lignesFactureDT).
 - refpick.js (nouveau) : sélecteur de référence (6 lignes, ↑ ↓ Entrée Échap), importé par gestion.js ; compilé à part pour l'ERP web :
   npx esbuild src/refpick.js --bundle --minify --target=es2020 --format=iife --global-name=RefPick --outfile=…/erp/web/refpick.js
+
+ERP 0.21.0 (Paramètres produit 3D) :
+- admin.js (nouveau dans ce dépôt) : source de web/studio/parametres.js (copie de ~/build/src/admin.js, version finale 0.21.0) —
+  onglet « Modèles 3D » (+ Ajouter / Dupliquer / Supprimer, Nom du modèle libre), section « Références reliées »
+  (GET/POST/DELETE /api/modeles-3d/:id/references, recherche /api/modeles-3d/references-disponibles), contrôle
+  /api/modeles-3d/:id/utilisations avant suppression, 409 modele_utilise à l'enregistrement, bandeau « Relier à … » (Studio).
+  npx esbuild src/admin.js --bundle --minify --target=es2020 --loader:.css=text --outfile=…/erp/web/studio/parametres.js
+  (dépend des fichiers de build/src : engine.js, articles.js, icons.json, gestion-core.js).
+- app.js : « Ajouter un modèle 3D » ouvre Paramètres produit 3D (message relier-reference) ; plus de création de produit ;
+  étape « Tailles et quantités » : désignation commerciale de la référence au lieu du nom du modèle.
+- gestion.js : valider-studio envoie toujours la version (obligatoire côté serveur).

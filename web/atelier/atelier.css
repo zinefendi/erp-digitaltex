@@ -36,8 +36,9 @@ button { font: inherit; cursor: pointer; }
 .entete-of { background: #fff; border-radius: 12px; padding: 14px; border: 1px solid #e5e7eb; }
 .entete-of .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 14px; margin-top: 8px; }
 .table-qte { width: 100%; border-collapse: collapse; margin-top: 10px; background: #fff; }
+.table-qte td { cursor: text; }
 .table-qte th, .table-qte td { border: 1px solid #e5e7eb; padding: 10px; text-align: center; font-size: 15px; }
-.table-qte input { width: 100%; font-size: 20px; text-align: center; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; }
+.table-qte input { width: 100%; min-height: 52px; font-size: 20px; text-align: center; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; }
 .champ { margin-top: 10px; }
 .champ label { display: block; font-size: 14px; color: var(--mute); margin-bottom: 4px; }
 .champ input, .champ select, .champ textarea { width: 100%; font: inherit; padding: 12px; border: 1px solid #d1d5db; border-radius: 10px; font-size: 17px; }
@@ -71,3 +72,7 @@ button { font: inherit; cursor: pointer; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--texte); color: #fff; border-radius: 10px; padding: 12px 20px; font-size: 15px; max-width: 90vw; z-index: 50; }
 .retour { background: rgba(255,255,255,.15); color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font-size: 16px; }
 img.photo { max-width: 100%; border-radius: 10px; margin-top: 8px; }
+
+/* 0.22.0 : lecture QR */
+.scan-fond { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.scan-boite { background: #fff; border-radius: 14px; padding: 14px; width: min(520px, 100%); display: grid; gap: 10px; }

@@ -63,7 +63,7 @@ module.exports = async function routesStocks(app) {
 
   // ---------------- réceptions (lots et rouleaux)
   app.get('/api/stocks/mp/receptions', { preHandler: exige('stock_mp.entrees', 'lire') }, async (req) => {
-    const r = await pool.query(`select r.id, r.numero, to_char(r.date, 'YYYY-MM-DD') date, r.fournisseur, r.ref_fournisseur, r.note, r.statut, r.motif, u.identifiant cree_par,
+    const r = await pool.query(`select r.id, r.numero, to_char(r.date, 'YYYY-MM-DD') date, r.fournisseur, r.fournisseur_id, r.ref_fournisseur, r.note, r.statut, r.motif, u.identifiant cree_par,
         coalesce(json_agg(json_build_object('lot_id', l.id, 'article_id', l.article_id, 'designation', f.donnees->>'designation', 'unite', f.donnees->>'unite',
           'n_lot', l.n_lot, 'bain', l.bain, 'rouleau', l.rouleau, 'qte', l.qte_initiale::float8, 'qte_restante', l.qte_restante::float8,
           'cout_unitaire', l.cout_unitaire::float8, 'emplacement', l.emplacement) order by l.id) filter (where l.id is not null), '[]') lignes
@@ -78,7 +78,7 @@ module.exports = async function routesStocks(app) {
   app.post('/api/stocks/mp/receptions', {
     preHandler: exige('stock_mp.entrees', 'creer'),
     schema: { body: { type: 'object', required: ['lignes'], additionalProperties: false, properties: {
-      date: { type: 'string', format: 'date' }, fournisseur: { type: 'string', maxLength: 200 }, ref_fournisseur: { type: 'string', maxLength: 80 }, note: { type: 'string', maxLength: 500 },
+      date: { type: 'string', format: 'date' }, fournisseur_id: { type: ['integer','null'], minimum: 1 }, fournisseur: { type: 'string', maxLength: 200 }, ref_fournisseur: { type: 'string', maxLength: 80 }, note: { type: 'string', maxLength: 500 },
       lignes: { type: 'array', minItems: 1, maxItems: 300, items: { type: 'object', required: ['article_id', 'qte'], additionalProperties: false, properties: {
         article_id: { type: 'integer' }, qte: { type: 'number', exclusiveMinimum: 0, maximum: 1e7 }, cout_unitaire: { type: 'number', minimum: 0, maximum: 1e7 },
         n_lot: { type: 'string', maxLength: 60 }, bain: { type: 'string', maxLength: 60 }, rouleau: { type: 'string', maxLength: 60 }, emplacement: { type: 'string', maxLength: 80 } } } } } } },
@@ -87,6 +87,7 @@ module.exports = async function routesStocks(app) {
     // le coût d'achat se saisit avec le droit de voir les prix d'achat ; sinon prix d'achat de la fiche article
     const coutSaisi = D.voit(req.droits, 'achats') || D.voit(req.droits, 'couts');
     return transaction(async (c) => {
+      const fo = await require('./fournisseurs').choisir(c, b.fournisseur_id, b.fournisseur);
       const fiches = {};
       for (const [i, l] of b.lignes.entries()) {
         const f = fiches[l.article_id] ||= await ST.ficheMP(c, l.article_id);
@@ -94,8 +95,8 @@ module.exports = async function routesStocks(app) {
         if (ST.estTissu(f) && !txt(l.n_lot) && !txt(l.rouleau)) throw ST.leve('rouleau_requis', `Ligne ${i + 1} : « ${f.designation} » est un tissu : indiquez le n° de lot ou de rouleau (une ligne par rouleau).`);
       }
       const num = await numero(c, 'reception_mp', date);
-      const rec = (await c.query(`insert into stocks.receptions_mp (numero, date, fournisseur, ref_fournisseur, note, cree_par) values ($1,$2,$3,$4,$5,$6) returning id`,
-        [num, date, txt(b.fournisseur), txt(b.ref_fournisseur, 80), txt(b.note, 500), req.utilisateur.id])).rows[0];
+      const rec = (await c.query(`insert into stocks.receptions_mp (numero, date, fournisseur, ref_fournisseur, note, cree_par, fournisseur_id) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+        [num, date, fo.nom, txt(b.ref_fournisseur, 80), txt(b.note, 500), req.utilisateur.id, fo.id])).rows[0];
       const lots = [];
       for (const l of b.lignes) {
         const f = fiches[l.article_id];

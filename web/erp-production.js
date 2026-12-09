@@ -34,7 +34,7 @@ ECRANS.of = async (m) => {
     $('#liste').innerHTML = l.length ? `<table class="nombres"><thead><tr><th>N° OF</th><th>Lancement</th><th>Livraison</th><th>Commande</th><th>Client</th><th>Produit</th><th class="n">Pièces</th><th>1 · 2 · 3</th><th>État</th></tr></thead><tbody>
       ${l.map((o) => `<tr class="cliquable" data-id="${o.id}"><td class="mono small"><b>${esc(o.numero)}</b></td><td>${jour(o.date_lancement)}</td><td>${o.date_livraison ? jour(o.date_livraison) : '—'}</td>
         <td class="mono small">${esc(o.commande_numero || '—')}</td><td>${esc(o.client_nom || '—')}</td><td class="mono small">${esc(o.reference)}</td><td class="n">${qteF(o.pieces)}</td>
-        <td class="small">${o.parties.map((p) => badge(ETAT_PARTIE, p.etat).replace('En attente', '·').replace('En cours', '→').replace('Validée', '✓').replace('Sans objet', '—')).join(' ')}</td>
+        <td class="small">${o.circuit === 'v2' ? '<span class="badge vig" title="Circuit par ateliers : coupe, contrôle, marquage, assemblage, finition">ateliers</span> ' : ''}${o.parties.map((p) => badge(ETAT_PARTIE, p.etat).replace('En attente', '·').replace('En cours', '→').replace('Validée', '✓').replace('Sans objet', '—')).join(' ')}</td>
         <td>${badge(STATUT_OF, o.statut)}</td></tr>`).join('')}</tbody></table>`
       : `<div class="vide">${L.length ? 'Aucun OF pour ce filtre.' : 'Aucun ordre de fabrication. Créez-en un depuis une commande validée, ou consultez le Calcul des besoins.'}</div>`;
   };
@@ -81,6 +81,7 @@ async function formOF(pre) {
 
 async function ouvrirOF(id) {
   const of = await api('GET', `/api/prod/of/${id}`);
+  if (of.circuit === 'v2') return ouvrirOFv2(id);
   const party = (n) => of.parties.find((p) => p.partie === n);
   const prochaine = [1, 2, 3].find((n) => ['en_attente', 'en_cours'].includes(party(n).etat) && of.parties.filter((p) => p.partie < n).every((p) => ['validee', 'sans_objet'].includes(p.etat)));
   const peutValider = prochaine && of.statut !== 'annule' && peut('production.etapes', 'valider');
@@ -450,3 +451,173 @@ async function formGamme(p) {
   $('#gm-plus', f).onclick = () => { lire(); operations.push({ operation: '', temps_min: '', poste: '' }); dess(); };
   f.addEventListener('click', (e) => { const d = e.target.closest('[data-del]'); if (!d) return; lire(); operations.splice(+d.dataset.del, 1); if (!operations.length) operations.push({ operation: '', temps_min: '', poste: '' }); dess(); });
 }
+
+
+/* ---------------------------------------------------------------- 0.22.0 : OF par ateliers (circuit v2) */
+const ETAT_ETAPE = { en_attente: ['En attente', 'fut'], en_cours: ['En cours', 'vig'], terminee: ['Terminée', 'vig'] };
+const NOM_ACTION = { commencer: 'Commencé', fait: 'Fait', envoyer: 'Envoyé' };
+const NOM_LIEU = { coupe: 'Coupe', controle: 'Contrôle', marquage: 'Marquage', broderie: 'Broderie', impression: 'Impression', controle_marquage: 'Contrôle du marquage', assemblage: 'Assemblage', finition: 'Finition' };
+
+async function ouvrirOFv2(id) {
+  const v = await api('GET', `/api/prod/of/${id}/v2`);
+  const qtesTxt = (l) => (l || []).map((q) => `${esc(q.taille || '—')} ${esc(q.couleur || '')} : <b>${qteF(q.qte)}</b>`).join(' · ') || '—';
+  const totalOF = v.tailles_couleurs.reduce((s, t) => s + t.qte, 0);
+  // 0.22.3 : code produit = référence du patronage ; PDF Lectra s'il est joint, sinon patronage manuel du même nom
+  const pat = v.patronage.pdf ? `<a href="/api/prod/patronage/${v.patronage.pdf.id}.pdf" target="_blank" rel="noopener">PDF Lectra ${esc(v.patronage.nom)}</a>` : `<b>${esc(v.patronage.nom)}</b> <span class="small mute">(manuel)</span>`;
+  const parLieu = {};
+  for (const p of v.paquets.filter((x) => x.statut === 'actif')) parLieu[p.etape_courante] = (parLieu[p.etape_courante] || 0) + 1;
+  grandeFenetre(`<h3>${esc(v.numero)} · ${esc(v.reference)} ${badge(STATUT_OF, v.statut)} <span class="badge vig">${esc(v.atelier || '')}</span></h3>
+    <div class="msg err" hidden role="alert"></div>
+    <p class="small">Commande <b class="mono">${esc(v.commande_numero || '—')}</b> · client <b>${esc(v.client_nom || '—')}</b> · livraison <b>${v.date_livraison ? jour(v.date_livraison) : '—'}</b> · ${qteF(totalOF)} pièce(s) · patronage : ${pat}<br>
+      Quantités : ${qtesTxt(v.tailles_couleurs)}</p>
+    <h3 class="titre-bloc">Étapes (déclarées par les postes sur tablette)</h3>
+    <table class="nombres"><thead><tr><th>Étape</th><th>État</th><th class="n">Faites</th><th class="n">Envoyées</th><th class="n">Paquets ici</th></tr></thead><tbody>
+      ${v.etapes.map((e) => `<tr><td><b>${esc(e.nom)}</b>${e.lieux ? `<div class="small mute">${e.lieux.length ? 'chez ' + e.lieux.map((l) => esc(l.nom)).join(' ou ') + (e.lieux.every((l) => !l.interne) ? ' <span class="badge ret">autre usine</span>' : '') : '<span class="badge ret">aucun poste ' + esc(e.nom.toLowerCase()) + '</span>'}</div>` : ''}</td><td>${badge(ETAT_ETAPE, e.etat)}</td><td class="n">${qteF(e.faites)} / ${qteF(totalOF)}</td><td class="n">${e.etape === 'finition' ? '<span class="mute small">en stock</span>' : qteF(e.envoyees)}</td><td class="n">${parLieu[e.etape] || ''}</td></tr>`).join('')}</tbody></table>
+    <h3 class="titre-bloc">Paquets (${v.paquets.filter((p) => p.statut === 'actif').length})</h3>
+    <div style="max-height:18vh;overflow:auto">${v.paquets.length ? `<table class="nombres"><thead><tr><th>Code</th><th>Taille</th><th>Couleur</th><th class="n">Pièces</th><th>Matelas / rouleau</th><th>Où</th></tr></thead><tbody>
+      ${v.paquets.map((p) => `<tr><td class="mono small">${esc(p.code)}</td><td>${esc(p.taille || '—')}</td><td>${esc(p.couleur || '—')}</td><td class="n">${qteF(p.qte)}</td><td class="small">${esc([p.matelas, p.rouleau].filter(Boolean).join(' / ') || '—')}</td><td>${esc(NOM_LIEU[p.etape_courante] || p.etape_courante)}${p.marque ? ' <span class="badge vig">marqué</span>' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="mute small">Les paquets sont créés au contrôle après coupe.</p>'}</div>
+    <h3 class="titre-bloc">Déclarations (aucune suppression : une erreur s’annule avec motif)</h3>
+    <div style="max-height:22vh;overflow:auto"><table class="nombres"><thead><tr><th>Quand</th><th>Étape</th><th>Action</th><th>Quantités</th><th>Poste · par</th><th></th></tr></thead><tbody>
+      ${v.declarations.map((d) => `<tr><td class="small">${new Date(d.horodatage).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(NOM_LIEU[d.etape] || d.etape)}</td><td>${NOM_ACTION[d.action]}</td>
+        <td class="small">${qtesTxt(d.qtes)}${(d.paquets || []).length ? `<div class="mute small">${d.paquets.length} paquet(s)</div>` : ''}</td><td class="small">${esc([d.poste, d.utilisateur].filter(Boolean).join(' · '))}</td>
+        <td>${d.annule ? `<span class="badge anc" title="${esc(d.motif)}">Annulée</span>` : (d.action !== 'commencer' && peut('production.etapes', 'annuler') && v.statut !== 'annule' ? `<button class="btn ghost sm" type="button" data-d="${d.id}">Annuler</button>` : '')}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune déclaration encore.</td></tr>'}</tbody></table></div>
+    <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Fermer</button>
+      <a class="btn ghost" href="/api/prod/of/${v.id}/fiche.pdf" target="_blank" rel="noopener">Fiche de fabrication</a>
+      ${v.paquets.some((p) => p.statut === 'actif') ? `<a class="btn ghost" href="/api/prod/of/${v.id}/paquets/etiquettes.pdf" target="_blank" rel="noopener">Étiquettes des paquets</a>` : ''}
+      ${v.statut !== 'annule' && !v.declarations.some((d) => !d.annule && d.action !== 'commencer') && peut('production.of', 'annuler') ? '<button class="btn danger" type="button" data-of="annuler">Annuler l’OF</button>' : ''}</div>`, null);
+  $('#fen').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-d],[data-of]'); if (!b) return;
+    if (b.dataset.d) {
+      const d = v.declarations.find((x) => x.id === +b.dataset.d);
+      return fenetre(`<h3>Annuler « ${NOM_ACTION[d.action]} » — ${esc(NOM_LIEU[d.etape])}</h3><div class="msg err" hidden role="alert"></div>
+        <p class="small">Les effets sont inversés dans la même opération (matières rendues au rouleau pour la coupe, pièces ressorties du stock pour la finition, paquets remis à l’étape précédente pour un envoi). Refusé si l’étape suivante a déjà déclaré ces pièces.</p>
+        <div class="champ"><label for="da-m">Motif *</label><input id="da-m" name="motif" required minlength="3" maxlength="300"></div>
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn danger" value="ok">Annuler la déclaration</button></div>`, async (g) => {
+        await api('POST', `/api/prod/of/${v.id}/declarations/${d.id}/annuler`, { motif: g.motif.value.trim() }); toast('Déclaration annulée.'); route(); return true;
+      });
+    }
+    if (b.dataset.of === 'annuler') {
+      return fenetre(`<h3>Annuler l’OF ${esc(v.numero)}</h3><div class="msg err" hidden role="alert"></div><p class="small">Possible seulement si rien n’a été déclaré fait. Les réservations de matières sont libérées.</p>
+        <div class="champ"><label for="oa2-m">Motif *</label><input id="oa2-m" name="motif" required minlength="3" maxlength="300"></div>
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn danger" value="ok">Annuler l’OF</button></div>`, async (g) => {
+        await api('POST', `/api/prod/of/${v.id}/annuler`, { motif: g.motif.value.trim() }); toast('OF annulé.'); route(); return true;
+      });
+    }
+  });
+}
+
+/* ---------------------------------------------------------------- 0.22.2 : Usines (Bazim, Taourit), postes = unités, produits → PDF Lectra (code produit = patronage) */
+const TYPE_POSTE = { coupe: 'Coupe', controle: 'Contrôle (après coupe + retour marquage)', marquage: 'Marquage', assemblage: 'Assemblage', finition: 'Finition' };
+const TECH = { broderie: 'Broderie', impression: 'Impression' };
+const PROCEDES = { serigraphie: 'Sérigraphie', transfert: 'Transfert / flex', dtf: 'DTF', sublimation: 'Sublimation' };
+const nomUsine = (l) => String(l || '').split(' — ')[0];
+
+ECRANS.ateliers = async (m) => {
+  const [AT, P, PR] = await Promise.all([api('GET', '/api/prod/ateliers'), api('GET', '/api/prod/postes'), api('GET', '/api/prod/produits-ateliers')]);
+  const A = AT.filter((a) => a.actif && a.type === 'fabrication');
+  const ecrit = peut('production.of', 'modifier'), cree = peut('production.of', 'creer');
+  const detailPoste = (p) => p.type === 'marquage'
+    ? `${(p.techniques || []).map((t) => `<span class="badge vig">${TECH[t]}</span>`).join(' ') || '<span class="badge ret">aucune technique</span>'}${(p.procedes || []).length ? ` <span class="small mute">${p.procedes.map((x) => PROCEDES[x]).join(', ')}</span>` : ''}`
+    : p.type === 'coupe' ? `<span class="small">Table ${p.longueur_table_m ?? '—'} m · matelas max ${p.hauteur_matelas_max ?? '—'} plis</span>${p.a_renseigner.length ? ' <span class="badge ret">À renseigner</span>' : ''}` : '';
+  // qui fait le marquage de chaque usine
+  const qui = (usine, t) => { const chez = P.filter((p) => p.actif && p.type === 'marquage' && p.atelier_id === usine.id && (p.techniques || []).includes(t));
+    if (chez.length) return `<b>${nomUsine(usine.libelle)}</b>`;
+    const ail = [...new Set(P.filter((p) => p.actif && p.type === 'marquage' && (p.techniques || []).includes(t)).map((p) => nomUsine(p.atelier)))];
+    return ail.length ? `${ail.map(esc).join(' ou ')} <span class="badge ret">autre usine</span>` : '<span class="badge ret">aucun poste</span>'; };
+  m.innerHTML = entete('Usines et postes', 'Deux usines : <b>Bazim</b> (maille) et <b>Taourit</b> (chaîne et trame), chacune avec ses unités = <b>postes</b> (coupe, contrôle, marquage, assemblage, finition). Un produit suit le circuit de son usine : <b>coupe → contrôle → [broderie] → [impression] → contrôle du marquage → assemblage → finition</b>. Le marquage se fait dans l’usine de l’OF si elle a un poste de cette technique, sinon dans l’autre usine, puis les paquets reviennent au contrôle de l’usine de l’OF.', '') +
+    `<div class="panneau"><h3 class="titre-bloc">Usines</h3><div style="overflow:auto"><table class="nombres"><thead><tr><th>Usine</th><th>Gestionnaire de production</th><th class="n">Paquet (pièces)</th><th class="n">Tablettes</th><th>Broderie faite à</th><th>Impression faite à</th><th></th></tr></thead><tbody>
+      ${A.map((a) => `<tr><td><b>${esc(a.libelle)}</b>${a.a_renseigner.length ? '<div class="small"><span class="badge ret">À renseigner</span> nombre de tablettes</div>' : ''}</td><td>${esc(a.gestionnaire || '—')}</td>
+        <td class="n">${a.taille_paquet_defaut}</td><td class="n">${a.nb_tablettes ?? '—'}</td><td>${qui(a, 'broderie')}</td><td>${qui(a, 'impression')}</td>
+        <td>${ecrit ? `<button class="btn ghost sm" data-a="${a.id}">Modifier</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panneau"><div class="row-f"><h3 class="titre-bloc" style="flex:1">Postes (${P.filter((p) => p.actif).length} actifs)</h3>${cree ? '<button class="btn cta" data-p="nouveau">+ Poste</button>' : ''}</div>
+      ${P.length ? `<table class="nombres"><thead><tr><th>Usine</th><th>Code</th><th>Poste</th><th>Type</th><th>Techniques / mesures</th><th>État</th><th></th></tr></thead><tbody>
+        ${P.map((p) => `<tr class="${p.actif ? '' : 'inactif-l'}"><td>${esc(nomUsine(p.atelier))}</td><td class="mono"><b>${esc(p.code)}</b></td><td>${esc(p.libelle)}</td><td>${TYPE_POSTE[p.type]}</td><td>${detailPoste(p)}</td><td>${p.actif ? '<span class="badge vig">Actif</span>' : '<span class="badge anc">Inactif</span>'}</td>
+          <td style="white-space:nowrap">${ecrit ? `<button class="btn ghost sm" data-pm="${p.id}">Modifier</button> <button class="btn ghost sm" data-pa="${p.id}">${p.actif ? 'Désactiver' : 'Réactiver'}</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="vide">Aucun poste. Pour chaque usine : coupe, contrôle, assemblage, finition, et les postes de marquage (broderie, impression).</div>'}</div>
+    <div class="panneau"><div class="row-f"><h3 class="titre-bloc" style="flex:1">Produits et patronages Lectra</h3>${rechercheHtml('Référence, désignation…')}</div><div id="prods" style="overflow:auto;max-height:50vh"></div></div>`;
+  const nomAt = Object.fromEntries(AT.map((a) => [a.code, nomUsine(a.libelle)]));
+  const dess = () => {
+    const q = $('#recherche').value.trim().toLowerCase();
+    const l = PR.filter((p) => !q || (p.reference + ' ' + p.designation).toLowerCase().includes(q)).slice(0, 300);
+    $('#prods').innerHTML = `<p class="small mute">Le code produit est la référence du patronage : rien à saisir. L’usine se choisit sur la fiche produit (type de fabrication). Ici, seulement joindre le PDF Lectra quand il existe ; sans PDF, la tablette affiche le patronage manuel du même code.</p>
+      <table class="nombres"><thead><tr><th>Code produit = patronage</th><th>Désignation</th><th>Usine</th><th>PDF Lectra</th><th></th></tr></thead><tbody>
+      ${l.map((p) => `<tr><td class="mono small"><b>${esc(p.reference)}</b></td><td class="small">${esc(p.designation)}</td><td>${p.atelier_code ? esc(nomAt[p.atelier_code]) : '<span class="badge ret">à choisir sur la fiche produit</span>'}</td>
+        <td class="small">${p.pdf ? '<span class="badge vig">PDF joint</span>' : '<span class="mute">— (manuel)</span>'}</td>
+        <td>${ecrit ? `<button class="btn ghost sm" data-pr="${p.id}">${p.pdf ? 'Remplacer le PDF' : 'Joindre le PDF'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Aucun produit.</td></tr>'}</tbody></table>`;
+  };
+  dess(); $('#recherche').oninput = dess;
+  // champs selon le type de poste (techniques pour le marquage, mesures pour la coupe)
+  const champsPoste = (p = {}) => `<div id="po-marq" class="champ"><label>Techniques de marquage *</label>
+      <div class="row-f">${Object.entries(TECH).map(([k, v]) => `<label class="small"><input type="checkbox" name="tech" value="${k}" ${(p.techniques || []).includes(k) ? 'checked' : ''}> ${v}</label>`).join(' ')}</div>
+      <label class="small mute" style="margin-top:6px">Procédés d’impression (information)</label>
+      <div class="row-f">${Object.entries(PROCEDES).map(([k, v]) => `<label class="small"><input type="checkbox" name="proc" value="${k}" ${(p.procedes || []).includes(k) ? 'checked' : ''}> ${v}</label>`).join(' ')}</div></div>
+    <div id="po-coupe" class="grille2"><div class="champ"><label for="po-lt">Longueur de la table (m)</label><input id="po-lt" name="lt" type="number" step="0.01" min="0.01" max="200" value="${p.longueur_table_m ?? ''}" placeholder="à renseigner"></div>
+      <div class="champ"><label for="po-hm">Hauteur max du matelas (plis)</label><input id="po-hm" name="hm" type="number" min="1" max="500" value="${p.hauteur_matelas_max ?? ''}" placeholder="à renseigner"></div></div>`;
+  const montrer = (type) => { const mq = document.getElementById('po-marq'), cp = document.getElementById('po-coupe'); if (mq) mq.hidden = type !== 'marquage'; if (cp) cp.hidden = type !== 'coupe'; };
+  const lireChamps = (f, type) => {
+    const coches = (n) => [...f.querySelectorAll(`input[name="${n}"]:checked`)].map((x) => x.value);
+    const n = (x) => (x.value === '' ? null : Number(x.value));
+    return type === 'marquage' ? { techniques: coches('tech'), procedes: coches('tech').includes('impression') ? coches('proc') : [] }
+      : type === 'coupe' ? { longueur_table_m: n(f.lt), hauteur_matelas_max: n(f.hm) } : {};
+  };
+  m.onclick = async (e) => {
+    const b = e.target.closest('[data-a],[data-p],[data-pa],[data-pm],[data-pr]'); if (!b) return;
+    if (b.dataset.a) {
+      const a = A.find((x) => x.id === +b.dataset.a);
+      const users = await api('GET', '/api/utilisateurs').catch(() => []);
+      return fenetre(`<h3>${esc(a.libelle)}</h3><div class="msg err" hidden role="alert"></div>
+        <div class="champ"><label for="at-lib">Nom de l’usine *</label><input id="at-lib" name="lib" required minlength="2" maxlength="80" value="${esc(a.libelle)}"></div>
+        <div class="champ"><label for="at-g">Gestionnaire de production</label><select id="at-g" name="g"><option value="">—</option>${(Array.isArray(users) ? users : users.utilisateurs || []).filter((u) => u.actif !== false).map((u) => `<option value="${u.id}" ${u.id === a.gestionnaire_id ? 'selected' : ''}>${esc(u.nom_complet || u.identifiant)}</option>`).join('')}</select></div>
+        <div class="grille2"><div class="champ"><label for="at-t">Taille de paquet par défaut (pièces) *</label><input id="at-t" name="t" type="number" min="1" max="500" required value="${a.taille_paquet_defaut}"></div>
+          <div class="champ"><label for="at-n">Nombre de tablettes</label><input id="at-n" name="n" type="number" min="0" max="100" value="${a.nb_tablettes ?? ''}" placeholder="à renseigner"></div></div>
+        <p class="small mute">La longueur de table et la hauteur du matelas se saisissent sur chaque poste de coupe.</p>
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn" value="ok">Enregistrer</button></div>`, async (f) => {
+        const n = (x) => (x.value === '' ? null : Number(x.value));
+        await api('PATCH', `/api/prod/ateliers/${a.id}`, { version: a.version, libelle: f.lib.value.trim(), gestionnaire_id: n(f.g), taille_paquet_defaut: Number(f.t.value), nb_tablettes: n(f.n) });
+        toast('Usine enregistrée.'); route(); return true;
+      });
+    }
+    if (b.dataset.p) {
+      fenetre(`<h3>Nouveau poste</h3><div class="msg err" hidden role="alert"></div>
+        <div class="grille2"><div class="champ"><label for="po-a">Usine *</label><select id="po-a" name="a" required>${A.map((a) => `<option value="${a.id}">${esc(nomUsine(a.libelle))}</option>`).join('')}</select></div>
+          <div class="champ"><label for="po-t">Type *</label><select id="po-t" name="t" required>${Object.entries(TYPE_POSTE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div class="champ"><label for="po-c">Code * <span class="mute small">(ex. BZ-BROD1)</span></label><input id="po-c" name="c" required pattern="[A-Za-z0-9\\-]{2,20}" maxlength="20"></div>
+          <div class="champ"><label for="po-l">Libellé *</label><input id="po-l" name="l" required minlength="2" maxlength="80" placeholder="Brodeuse 1 Bazim"></div></div>
+        ${champsPoste()}
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn" value="ok">Créer</button></div>`, async (f) => {
+        await api('POST', '/api/prod/postes', { atelier_id: Number(f.a.value), type: f.t.value, code: f.c.value.trim(), libelle: f.l.value.trim(), ...lireChamps(f, f.t.value) }); toast('Poste créé.'); route(); return true;
+      });
+      const t = document.getElementById('po-t'); montrer(t.value); t.onchange = () => montrer(t.value);
+      return;
+    }
+    if (b.dataset.pm) {
+      const p = P.find((x) => x.id === +b.dataset.pm);
+      fenetre(`<h3>Poste ${esc(p.code)} — ${esc(TYPE_POSTE[p.type])} · ${esc(nomUsine(p.atelier))}</h3><div class="msg err" hidden role="alert"></div>
+        <div class="champ"><label for="pm-l">Libellé *</label><input id="pm-l" name="l" required minlength="2" maxlength="80" value="${esc(p.libelle)}"></div>
+        ${champsPoste(p)}
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn" value="ok">Enregistrer</button></div>`, async (f) => {
+        await api('PATCH', `/api/prod/postes/${p.id}`, { libelle: f.l.value.trim(), ...lireChamps(f, p.type) }); toast('Poste enregistré.'); route(); return true;
+      });
+      montrer(p.type);
+      return;
+    }
+    if (b.dataset.pa) {
+      const p = P.find((x) => x.id === +b.dataset.pa);
+      await api('PATCH', `/api/prod/postes/${p.id}`, { actif: !p.actif }); toast(p.actif ? 'Poste désactivé.' : 'Poste réactivé.'); return route();
+    }
+    if (b.dataset.pr) {
+      const p = PR.find((x) => x.id === +b.dataset.pr);
+      return fenetre(`<h3>Patronage Lectra ${esc(p.reference)}</h3><div class="msg err" hidden role="alert"></div>
+        <p class="small mute">Le PDF exporté de Lectra pour ce code produit. Il s’affiche en grand sur la tablette depuis l’OF.</p>
+        <div class="champ"><label for="pp-f">PDF Lectra ${p.pdf ? '<span class="badge vig">déjà joint — un nouveau le remplace</span>' : ''}</label><input id="pp-f" name="f" type="file" accept="application/pdf" required></div>
+        <div class="pied"><button class="btn ghost" value="annuler" formnovalidate>Retour</button><button class="btn" value="ok">Enregistrer</button></div>`, async (f) => {
+        const fic = f.f.files[0];
+        if (fic) {
+          const r = await fetch(`/api/pf/produits/${p.id}/patronage?nom=${encodeURIComponent(fic.name)}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/pdf' }, body: fic });
+          if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Envoi du PDF refusé.'); }
+        }
+        toast('PDF du patronage enregistré.'); route(); return true;
+      });
+    }
+  };
+};

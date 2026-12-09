@@ -22,12 +22,17 @@
 <div id="boot"><i></i><span>Studio 3D — chargement…</span></div>
 <div id="ps"></div>
 <script>window.PS_LOCAL_FONTS = 'fonts/fonts.css';</script>
+<script src="/recherche-select.js?v=0.22.17"></script>
+
 <script src="pont-erp.js"></script>
 <script>
   // compte sans le droit « prix » : on masque le bouton prix et les blocs tarifs/avances (aucun tarif ne vient du serveur)
   window.ERP_STUDIO_SANS_PRIX_CSS = '.price,.pricewrap,[data-a="price"],.adv,[data-price],[data-pricesub]{display:none!important}';
 </script>
-<script src="patron-studio.js"></script>
+<script src="patron-studio.js?v=0.22.28"></script>
+<script src="fiches-bandeau.js?v=0.22.17c"></script>
+<script src="bouton-modele.js?v=0.22.17"></script>
+<script src="defilement.js?v=0.22.17b"></script>
 <script>
 (async function () {
   const boot = document.getElementById('boot');
@@ -37,14 +42,18 @@
     const local = JSON.parse(localStorage.getItem('patron-studio:atelier-settings') || '{}');
     Object.assign(cfg, {
       mode: 'atelier', brand: 'Uniform Studio 3D', loggedIn: false,
-      noPrice: !r.prix_visibles, // aucun montant affiché : les prix sont fixés par le serveur
+      noPrice: !r.prix_visibles && !r.prix_produits, // aucun montant affiché sans droit de prix
       isPro: true, watermark: false, wmView: false,
       aiEnabled: false, shopEnabled: true, homeUrl: '',
       pdfjsBase: 'vendor/',
+      // ERP 0.17.0 (spec flux Studio 3D validée le 27/10/2026) : le Studio compose une COMMANDE CLIENT (client choisi à
+      // l'ouverture, plusieurs produits, quantités couleur × taille, « Ajouter à la commande »), enregistrée sur le serveur.
+      erpCommande: true,
+      prixProduits: !!r.prix_produits, // prix unitaire des produits (visuel client) — jamais les coûts
       atelier: { template: 'fiche-technique-modele.pdf', printBox: (cfg.atelier && cfg.atelier.printBox) || local.printBox || 'flex', service: (cfg.atelier && cfg.atelier.service) || '' },
     });
     await window.PatronStudio.mount(document.getElementById('ps'), cfg);
-    if (!r.prix_visibles) {
+    if (!r.prix_visibles && !r.prix_produits) {
       // compte sans le droit « prix » : aucun tarif n'arrive du serveur ; on masque aussi les zones de prix vides
       const host = document.getElementById('ps'); const root = host.shadowRoot;
       if (root) { const st = document.createElement('style'); st.textContent = window.ERP_STUDIO_SANS_PRIX_CSS || ''; root.appendChild(st); }
@@ -57,5 +66,6 @@
   try { parent.postMessage({ erp: true, type: 'page-prete', page: 'studio' }, location.origin); } catch (_) {}
 })();
 </script>
+<script src="studio-fenetres-interne.js?v=0.22.24"></script>
 </body>
 </html>

@@ -75,8 +75,10 @@ ECRANS.receptionsMP = async (m) => {
   };
 };
 
-function formReception(arts) {
+async function formReception(arts) {
   if (!arts.length) return toast('Créez d’abord les articles matières (Stock MP › Articles matières).', true);
+  let fournisseurs = [];
+  if (peut('compta_fournisseurs.fournisseurs')) fournisseurs = (await api('GET', '/api/registres/fournisseurs')).filter(x => x.actif);
   const coutOk = voit('achats') || voit('couts');
   let lignes = [{ article_id: '', qte: '', n_lot: '', bain: '', rouleau: '', emplacement: '', cout_unitaire: '' }];
   const opts = arts.map((a) => `<option value="${a.id}">${esc(a.designation)}${a.code ? ' (' + esc(a.code) + ')' : ''} · ${esc(a.unite)}</option>`).join('');
@@ -85,7 +87,8 @@ function formReception(arts) {
     <td><input data-k="emplacement" maxlength="80" style="width:110px"></td>${coutOk ? '<td><input data-k="cout_unitaire" type="number" step="any" min="0" style="width:90px" placeholder="fiche"></td>' : ''}<td><button type="button" class="btn ghost sm" data-del="${i}">✕</button></td></tr>`;
   grandeFenetre(`<h3>Nouvelle réception</h3><div class="msg err" hidden role="alert"></div>
     <div class="grille2"><div class="champ"><label for="rc-date">Date</label><input id="rc-date" name="date" type="date" value="${iso()}" required></div>
-      <div class="champ"><label for="rc-f">Fournisseur</label><input id="rc-f" name="fournisseur" maxlength="200" list="rc-fl"><datalist id="rc-fl">${[...new Set(arts.map((a) => a.fournisseur).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div>
+      <div class="champ"><label for="rc-fi">Fournisseur enregistré</label><select id="rc-fi" name="fournisseur_id"><option value="">— Texte libre / non renseigné —</option>${fournisseurs.map(x => `<option value="${x.id}">${esc(x.code || 'Sans code')} · ${esc(x.nom)}</option>`).join('')}</select></div>
+      <div class="champ"><label for="rc-f">Nom fournisseur (si non enregistré)</label><input id="rc-f" name="fournisseur" maxlength="200"></div>
       <div class="champ"><label for="rc-ref">N° BL / facture du fournisseur</label><input id="rc-ref" name="ref" maxlength="80"></div>
       <div class="champ"><label for="rc-note">Note</label><input id="rc-note" name="note" maxlength="500"></div></div>
     <p class="mute small">Tissu : <b>une ligne par rouleau</b> (n° de rouleau ou de lot obligatoire). Les autres matières : une ligne par article.</p>
@@ -100,7 +103,7 @@ function formReception(arts) {
       return o;
     });
     if (!L.length) throw new Error('Ajoutez au moins une ligne.');
-    const r = await api('POST', '/api/stocks/mp/receptions', { date: f.date.value, fournisseur: f.fournisseur.value.trim(), ref_fournisseur: f.ref.value.trim(), note: f.note.value.trim(), lignes: L });
+    const r = await api('POST', '/api/stocks/mp/receptions', { date: f.date.value, fournisseur_id: f.fournisseur_id.value ? +f.fournisseur_id.value : null, fournisseur: f.fournisseur.value.trim(), ref_fournisseur: f.ref.value.trim(), note: f.note.value.trim(), lignes: L });
     toast(`Réception ${r.numero} enregistrée (${r.lots.length} lot(s)).`); route(); return true;
   });
   const f = $('#fen-form');
@@ -171,7 +174,7 @@ ECRANS.etatPF = async (m) => {
   const L = await api('GET', '/api/stocks/pf/etat');
   const val = voit('couts'), neg = L.filter((s) => s.negatif);
   m.innerHTML = entete('Stock produits finis', 'Par référence, taille et couleur. La validation d’un BL sort automatiquement les pièces des produits finis livrés ; si le stock ne suffit pas, le BL passe et le stock devient négatif (alerte inscrite au journal).',
-    `<div class="row-f">${rechercheHtml('Référence, client, taille, couleur…')}<label class="chk-l" style="margin:0"><input type="checkbox" id="neg"> Négatifs seulement</label>${boutonsExport('pf', '/api/stocks/pf/etat', peut('stock_pf.stock', 'exporter'))}${peut('stock_pf.entrees', 'creer') ? '<button class="btn cta" data-p="nouveau">+ Entrée en stock</button>' : ''}</div>`) +
+    `<div class="row-f">${rechercheHtml('Référence, client, taille, couleur…')}<label class="chk-l" style="margin:0"><input type="checkbox" id="neg"> Négatifs seulement</label>${boutonsExport('pf', '/api/stocks/pf/etat', peut('stock_pf.stock', 'exporter'))}${peut('stock_pf.entrees', 'creer') ? '<button class="btn cta" data-p="nouveau">+ Entrée en stock</button>' : ''}${peut('commercial.produits_finis', 'creer') ? '<button class="btn" data-p="nouveaupf">Nouveau produit fini</button>' : ''}</div>`) +
     `<div class="chiffres"><div class="chiffre"><b>${new Set(L.filter((s) => s.qte > 0).map((s) => s.produit_id)).size}</b><span>référence(s) en stock</span></div><div class="chiffre"><b>${qteF(L.reduce((s, x) => s + Math.max(0, x.qte), 0))}</b><span>pièces en stock</span></div>
       <div class="chiffre ${neg.length ? 'alerte' : ''}"><b>${neg.length}</b><span>ligne(s) en stock négatif (à régulariser)</span></div>${val ? `<div class="chiffre"><b>${md(L.reduce((s, x) => s + x.valeur, 0))}</b><span>valeur du stock (FIFO, au PRI)</span></div>` : ''}</div>
     <div class="panneau" id="liste" style="overflow:auto"></div>`;
@@ -188,9 +191,137 @@ ECRANS.etatPF = async (m) => {
   m.onclick = async (e) => {
     const b = e.target.closest('[data-p]'); if (!b) return;
     if (b.dataset.p === 'nouveau') return formMouvementPF(null);
+    if (b.dataset.p === 'nouveaupf') return formNouveauPF();
     formMouvementPF(L[+b.dataset.i]);
   };
 };
+
+/* 05/11/2026 : création d'un produit fini depuis le stock — copie conforme de la fenêtre Commercial › Produits finis (forme et couleurs) */
+async function formNouveauPF() {
+  if (!peut('commercial.produits_finis', 'creer')) return toast('Vos droits ne permettent pas de créer un produit fini.', true);
+  const [CODES, CT, G, A] = await Promise.all([
+    api('GET', '/api/produits/codes-article').catch(() => []),
+    api('GET', '/api/produits/couts').catch(() => ({})),
+    api('GET', '/api/commercial/gestion').catch(() => ({})),
+    api('GET', '/api/accueil').catch(() => ({})),
+  ]);
+  const TARIFS = (CT.tarifs || []).filter((t) => t.en_vigueur);
+  const cb = CT.couts || [];
+  const listeCouts = Array.isArray(cb) ? cb : Object.values(cb);
+  const COUTS = listeCouts.length ? Object.fromEntries(listeCouts.filter((c) => c.en_vigueur).map((c) => [c.code, c])) : null;
+  const CLIENTS = G.clients || [];
+  const VIS = A.visibilites || [];
+  const VOIT_PRIX = !!(A.super_admin || VIS.includes('prix'));
+  const VOIT_COUTS = !!(A.super_admin || VIS.includes('couts'));
+  let REF = '';
+  try { REF = (await api('GET', '/api/produits/prochaine-reference/' + ((CODES.filter((c) => c.actif)[0] || {}).code || 'P') + '/H')).prochaine; } catch (_) { }
+  const sexeL = { B: 'Bébé', E: 'Enfant', F: 'Femme', H: 'Homme', U: 'Unisexe' };
+  const ATELIERS = { maille: 'Maille', chaine_trame: 'Chaîne et trame' };
+  const n3 = (v) => (v === '' || v === undefined || v === null || isNaN(+v) ? '—' : (+v).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
+  const fr = (v) => (v === '' || v === undefined || v === null ? '' : String(v).replace('.', ','));
+  const bomRow = (l = {}) => `<div class="row" data-l="bom"><input class="w" data-k="designation" placeholder="Désignation matière" value="${esc(l.designation)}"><input data-k="qte" type="number" min="0" step="0.001" placeholder="Quantité" value="${esc(l.qte ?? '')}"><input data-k="pu" type="number" min="0" step="0.001" placeholder="Prix unitaire" value="${esc(l.pu ?? '')}"><button class="sm" data-del>✕</button></div>`;
+  const gammeRow = (l = {}) => `<div class="row" data-l="gamme"><input class="w" data-k="operation" placeholder="Opération" value="${esc(l.operation)}"><input data-k="temps_min" type="number" min="0" step="0.001" placeholder="Minutes" value="${esc(l.temps_min ?? '')}"><button class="sm" data-del>✕</button></div>`;
+  const marqRow = (l = {}) => `<div class="row" data-l="marq"><select data-k="type">${TARIFS.map((t) => `<option value="${esc(t.code)}" ${t.code === l.type ? 'selected' : ''}>${esc(t.libelle)} (${esc(t.unite)})</option>`).join('')}</select><input data-k="faces" type="number" min="0" step="1" placeholder="Faces" value="${esc(l.faces ?? '')}"><input data-k="points" type="number" min="0" step="1" placeholder="Points" value="${esc(l.points ?? '')}"><button class="sm" data-del>✕</button></div>`;
+  const ov = document.createElement('div');
+  ov.id = 'npf-dlg';
+  ov.innerHTML = `<style>
+#npf-dlg{position:fixed;inset:0;background:rgba(20,30,40,.45);display:flex;align-items:flex-start;justify-content:center;z-index:9;overflow:auto;padding:40px 12px;font:14px/1.45 system-ui,'Segoe UI',sans-serif;color:#1d2a38}
+#npf-dlg *{box-sizing:border-box}
+#npf-dlg>div{background:#fffdfa;border-radius:10px;padding:18px;max-width:860px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.2);color:#1d2a38}
+#npf-dlg h3{margin:0 0 10px;font-size:15px}
+#npf-dlg h2{font-size:1.17em;font-weight:700;margin:.83em 0}
+#npf-dlg button{font:inherit;border:1px solid #e4d9cd;background:#fff;color:#1d2a38;border-radius:6px;padding:6px 12px;cursor:pointer}
+#npf-dlg button.primary{background:#e04a16;border-color:#e04a16;color:#fff;font-weight:600}
+#npf-dlg button.sm{padding:3px 8px;font-size:12.5px}
+#npf-dlg button:disabled{opacity:.5;cursor:not-allowed}
+#npf-dlg input,#npf-dlg select{font:inherit;padding:5px 8px;border:1px solid #e4d9cd;border-radius:6px;background:#fff;color:#1d2a38}
+#npf-dlg label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:#6a6258}
+#npf-dlg .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+#npf-dlg .mute{color:#6a6258}
+#npf-dlg .small{font-size:12px}
+#npf-dlg .warn{color:#b45309}
+#npf-dlg .lignes{display:grid;gap:6px}
+#npf-dlg .lignes .row input{width:110px}
+#npf-dlg .lignes .row input.w{width:220px}
+#npf-dlg .calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
+#npf-dlg .calc div{background:#f2ece4;border-radius:6px;padding:6px 10px}
+#npf-dlg .calc span{display:block;font-size:11.5px;color:#6a6258}
+#npf-dlg .calc b{font-size:14px}
+#npf-dlg .pri-res{margin-top:8px}
+#npf-dlg label .aide{font-size:11px;color:#6a6258;font-weight:400}
+#npf-dlg .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+</style><div>
+    <h3>Nouveau produit fini</h3>
+    <div class="row">
+      <label>Code article<select id="f-code">${CODES.filter((c) => c.actif).map((c) => `<option value="${esc(c.code)}">${esc(c.code)} — ${esc(c.libelle)}</option>`).join('')}</select></label>
+      <label>Sexe<select id="f-sexe">${Object.entries(sexeL).map(([k, v]) => `<option value="${k}">${k} — ${v}</option>`).join('')}</select></label>
+      <label>Type de fabrication *<select id="f-atelier" required><option value="">— choisir —</option>${Object.entries(ATELIERS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><span class="aide">Décide l’atelier qui fabrique : maille (polos, t-shirts, sweats…) ou chaîne et trame (pantalons, vestes de cuisine…).</span></label>
+      <label>Client<select id="f-client"><option value="">Basique (sans client)</option>${CLIENTS.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
+      <label>Tailles (séparées par des espaces)<input id="f-taillant" placeholder="S M L XL XXL" value=""><span class="aide">Séparez les tailles par un espace. Ex. : S M L XL XXL · 36 38 40 42 · 2A 4A 6A · TU (taille unique).</span></label>
+    </div>
+    <div class="row"><label style="flex:2">Désignation (nom commercial)<input id="f-designation" maxlength="160" placeholder="Ex. : Polo piqué homme manches courtes" value=""></label></div>
+    <p class="small mute">Référence qui sera attribuée : <b>${esc(REF || '…')}</b> (par le serveur, dans la transaction).</p>
+    <div class="calc">${COUTS ? `<div><span>Coût minute</span><b>${n3(COUTS.cout_minute?.valeur)} DT</b></div><div><span>Perte</span><b>${n3(COUTS.perte_matiere?.valeur)} %</b></div><div><span>Marge par défaut</span><b>${n3(COUTS.marge_defaut?.valeur)} %</b></div>` : ''}</div>
+    <h2 style="margin-top:12px">BOM — matières (quantité × prix unitaire)</h2>
+    <div class="lignes" id="l-bom"></div><button class="sm" data-add="bom">+ Ligne matière</button>
+    <h2 style="margin-top:12px">Gamme d'assemblage (Σ temps des opérations)</h2>
+    <div class="lignes" id="l-gamme"></div><button class="sm" data-add="gamme">+ Opération</button>
+    <h2 style="margin-top:12px">Marquages (tarifs des Paramètres)</h2>
+    ${TARIFS.length ? `<div class="lignes" id="l-marq"></div><button class="sm" data-add="marq">+ Marquage</button>` : '<p class="small warn">Aucun tarif de marquage en vigueur : saisissez les tarifs dans « Coûts &amp; tarifs » pour utiliser des marquages.</p>'}
+    <h2 style="margin-top:12px">Prix</h2>
+    <div class="row">
+      ${VOIT_PRIX ? `<label>Source du prix<select id="f-source"><option value="calcule" selected>Calculé (PRI × marge)</option><option value="manuel">Saisi à la main</option><option value="devis">D'après un devis (notez le n° dans la note)</option></select></label>
+      <label>Marge %<input id="f-marge" type="text" inputmode="decimal" placeholder="défaut" value="${esc(fr(COUTS && COUTS.marge_defaut ? COUTS.marge_defaut.valeur : ''))}"></label>
+      <label>Prix de vente HT (999,999)<input id="f-prix" type="text" inputmode="decimal" value=""></label>` : '<p class="small mute">Le prix est calculé par le serveur. Vous ne voyez pas les montants.</p>'}
+      ${VOIT_PRIX || VOIT_COUTS ? '<button class="sm" type="button" data-calcpri>Calculer le prix de revient industriel</button>' : ''}
+    </div>
+    <div id="pri-res" class="pri-res hide"></div>
+    <h2 style="margin-top:12px">Codes-barres</h2>
+    <p class="small mute">Un code-barres par taille du taillant est créé automatiquement à l’enregistrement du produit (Code 128 interne, ou EAN-13 dès qu’un préfixe GS1 est saisi dans Paramètres › Étiquettes).</p>
+    <label style="margin-top:8px">Note<input id="f-note" value=""></label>
+    <div class="actions"><button data-fermer>Fermer</button><button class="primary" data-enregistrer>Créer le produit fini</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  const q = (s) => ov.querySelector(s);
+  const lireLignes = (cont, ks) => [...ov.querySelectorAll(`[data-l="${cont}"]`)].map((r) => { const o = {}; ks.forEach((k) => { const v = r.querySelector(`[data-k="${k}"]`).value.trim(); o[k] = v === '' ? undefined : v; }); return o; });
+  const num = (v) => { const t = String(v ?? '').trim(); return t === '' ? undefined : Number(t.replace(',', '.')); };
+  async function calculerPri() {
+    const z = q('#pri-res');
+    try {
+      const corps = { bom: lireLignes('bom', ['designation', 'qte', 'pu']).filter((l) => l.designation || l.qte || l.pu), gamme: lireLignes('gamme', ['operation', 'temps_min']).filter((l) => l.operation || l.temps_min), marquages: lireLignes('marq', ['type', 'faces', 'points']).filter((l) => l.type) };
+      const mg = num(q('#f-marge').value); if (mg !== undefined) corps.marge = mg;
+      const r = await api('POST', '/api/produits/calculer-prix', corps);
+      z.textContent = `Prix de revient industriel : ${n3(r.pri)} DT — prix calculé suggéré : ${n3(r.prix_ht)} DT`;
+      z.classList.remove('hide');
+    } catch (e) { toast(e.message, true); }
+  }
+  async function enregistrer() {
+    try {
+      const corps = { code_article: q('#f-code').value.trim().toUpperCase(), sexe: q('#f-sexe').value, atelier_code: q('#f-atelier').value,
+        designation: q('#f-designation').value.trim(), taillant: q('#f-taillant').value.trim(),
+        bom: lireLignes('bom', ['designation', 'qte', 'pu']).filter((l) => l.designation || l.qte || l.pu).map((l) => ({ designation: l.designation || 'Matière', qte: num(l.qte) ?? 0, pu: num(l.pu) ?? 0 })),
+        gamme: lireLignes('gamme', ['operation', 'temps_min']).filter((l) => l.operation || l.temps_min).map((l) => ({ operation: l.operation || 'Opération', temps_min: num(l.temps_min) ?? 0 })),
+        marquages: lireLignes('marq', ['type', 'faces', 'points']).filter((l) => l.type).map((l) => ({ type: l.type, faces: num(l.faces) ?? 0, points: num(l.points) ?? 0 })),
+        note: q('#f-note').value.trim() };
+      const cli = q('#f-client').value; if (cli) corps.client_id = cli;
+      if (VOIT_PRIX) { const src = q('#f-source').value; corps.prix_source = src; const px = num(q('#f-prix').value); if (src === 'manuel' && px === undefined) throw new Error('Indiquez le prix de vente HT (source « Saisi à la main »).'); if (px !== undefined) corps.prix_ht = px; const mg = num(q('#f-marge').value); if (mg !== undefined) corps.marge = mg; }
+      const r = await api('POST', '/api/produits', corps);
+      toast(`Produit fini ${r.reference} créé${VOIT_PRIX && r.prix_ht !== undefined ? ` — prix HT ${n3(r.prix_ht)} DT` : ''}.`);
+      ov.remove(); route();
+    } catch (e) { toast(e.message, true); }
+  }
+  ov.addEventListener('click', (e) => {
+    if (e.target === ov) { ov.remove(); return; }
+    const t = e.target.closest('button'); if (!t) return;
+    const d = t.dataset;
+    if (d.fermer !== undefined) ov.remove();
+    else if (d.add) q('#l-' + d.add).insertAdjacentHTML('beforeend', d.add === 'bom' ? bomRow() : d.add === 'gamme' ? gammeRow() : marqRow());
+    else if ('del' in d) { t.closest('.row').remove(); }
+    else if (d.calcpri !== undefined) calculerPri();
+    else if (d.enregistrer !== undefined) enregistrer();
+  });
+  q('#f-designation').focus();
+}
 
 async function formMouvementPF(s) {
   const types = [['entree_manuelle', 'Entrée en stock (production hors OF, stock initial)', peut('stock_pf.entrees', 'creer')], ['retour_client', 'Retour client', peut('stock_pf.entrees', 'creer')],

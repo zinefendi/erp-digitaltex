@@ -18,13 +18,22 @@ async function lireTarifsMarquages(db) {
   return Object.fromEntries(r.rows.map((x) => [x.code, x]));
 }
 
-/** Montant d'une ligne de marquage d'après le tarif en vigueur. */
+/** Unité d'un tarif : celle saisie dans Paramètres (les anciens codes gardent leur unité connue). */
+function uniteTarif(t) {
+  return t.unite || (t.code === 'impression_face' ? 'par_face'
+    : t.code === 'broderie_1000' ? 'par_1000_points' : 'par_piece');
+}
+
+/** Montant d'une ligne de marquage d'après le tarif en vigueur.
+ *  0.21.20 : le multiplicateur suit l'UNITÉ du tarif (par face / par 1 000 points / par pièce),
+ *  et non plus le nom du code — un tarif nommé « Impression 1 couleur » était compté 1 × prix. */
 function montantMarquage(m, tarifs) {
   const t = tarifs[m.type];
   if (!t) return null; // tarif non configuré : erreur, jamais un prix inventé
-  const n = (m.type === 'impression_face') ? (+m.faces || 0)
-    : (m.type === 'broderie_1000') ? ((+m.points || 0) / 1000)
-    : 1; // par_piece
+  const u = uniteTarif(t);
+  const n = u === 'par_face' ? (+m.faces || 0)
+    : u === 'par_1000_points' ? ((+m.points || 0) / 1000)
+    : 1; // par pièce
   return r3(n * t.prix);
 }
 
@@ -58,11 +67,13 @@ function nettoyerMarquages(marquages, tarifs) {
     const type = String(x.type || '').trim();
     if (!tarifs[type]) { e.push('Marquage : choisissez un tarif existant dans Paramètres.'); continue; }
     const faces = +x.faces || 0, points = +x.points || 0;
-    if (type === 'impression_face' && faces <= 0) { e.push('Impression : indiquez le nombre de faces.'); continue; }
-    if (type === 'broderie_1000' && points <= 0) { e.push('Broderie : indiquez le nombre de points.'); continue; }
+    const u = uniteTarif(tarifs[type]);
+    if (u === 'par_face' && faces <= 0) { e.push(`Marquage « ${tarifs[type].libelle} » : indiquez le nombre de faces (au moins 1).`); continue; }
+    if (u === 'par_1000_points' && points <= 0) { e.push(`Marquage « ${tarifs[type].libelle} » : indiquez le nombre de points (au moins 1).`); continue; }
     const montant = montantMarquage({ type, faces, points }, tarifs);
-    L.push({ type, libelle: String(x.libelle || '').trim().slice(0, 120), faces: type === 'impression_face' ? Math.round(faces) : undefined,
-      points: type === 'broderie_1000' ? Math.round(points) : undefined, montant });
+    L.push({ type, libelle: String(x.libelle || '').trim().slice(0, 120) || tarifs[type].libelle,
+      faces: u === 'par_face' ? Math.round(faces) : undefined,
+      points: u === 'par_1000_points' ? Math.round(points) : undefined, montant });
   }
   return { lignes: L, erreurs: e };
 }
@@ -81,7 +92,20 @@ function calculer({ bom, gamme, marquages }, marge, couts, tarifs) {
     minutes_gamme: minutes, pri, marge: r3(margeF), prix_ht: prix };
 }
 
-/** État dérivé : basique = sans marquage ni client (spec § 1). */
-const etatDe = (marquages, clientId) => ((marquages && marquages.length) || clientId ? 'specifique' : 'basique');
-
-module.exports = { lireCouts, lireTarifsMarquages, montantMarquage, nettoyerBom, nettoyerGamme, nettoyerMarquages, calculer, etatDe };
+module.exports = { lireCouts, lireTarifsMarquages, montantMarquage, nettoyerBom, nettoyerGamme, nettoyerMarquages, calculer };
+/** 0.19.1 — Règle UNIQUE de saisie des tailles (partout : module 02, Produits 3D, fiches, Studio 3D).
+ *  Les tailles sont séparées par un ESPACE (« S M L XL XXL », « 36 38 40 42 »). Virgules et points-virgules
+ *  sont acceptés et convertis (anciennes habitudes), tout en majuscules (xl → XL), doublons retirés, 20 caractères
+ *  par taille, 30 tailles au plus. Accepte une chaîne ou un tableau (dont les éléments peuvent contenir des espaces). */
+function normaliserTaillant(v) {
+  const brut = Array.isArray(v) ? v : [v];
+  const out = [], vu = new Set();
+  for (const x of brut) for (const t of String(x ?? '').split(/[\s,;]+/)) {
+    const z = t.trim().slice(0, 20).toUpperCase(); // xl → XL, 2a → 2A (tailles toujours en majuscules)
+    if (!z || vu.has(z)) continue;
+    vu.add(z); out.push(z);
+    if (out.length >= 30) return out;
+  }
+  return out;
+}
+module.exports.normaliserTaillant = normaliserTaillant;

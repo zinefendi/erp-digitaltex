@@ -91,12 +91,37 @@ module.exports = async function routesProd(app) {
     if (q.au) { p.push(q.au); w.push(`o.date_lancement <= $${p.length}::date`); }
     const r = await pool.query(`select o.id, o.numero, to_char(o.date_lancement, 'YYYY-MM-DD') date_lancement, o.commande_id, o.commande_numero,
         o.client_id, o.client_nom, o.produit_id, p.reference, ca.libelle article, to_char(o.date_livraison, 'YYYY-MM-DD') date_livraison,
-        o.statut, o.version, (select coalesce(sum((x->>'qte')::float8), 0) from jsonb_array_elements(o.tailles_couleurs) x) pieces,
+        o.statut, o.version, o.circuit, (select coalesce(sum((x->>'qte')::float8), 0) from jsonb_array_elements(o.tailles_couleurs) x) pieces,
         coalesce(json_agg(json_build_object('partie', pt.partie, 'etat', pt.etat) order by pt.partie) filter (where pt.id is not null), '[]') parties
       from prod.of o join pf.produits p on p.id = o.produit_id left join pf.codes_article ca on ca.code = p.code_article
       left join prod.of_parties pt on pt.of_id = o.id
       ${w.length ? 'where ' + w.join(' and ') : ''} group by o.id, p.reference, ca.libelle order by o.date_lancement desc, o.id desc limit 300`, p);
     return r.rows.map((x) => ({ ...x, id: Number(x.id), produit_id: Number(x.produit_id), pieces: r3(x.pieces), version: Number(x.version) }));
+  });
+
+  // 0.18.0 : fiche de fabrication (FF) de l'OF — dernière générée (lancement / modification), sinon générée à la volée. Aucun prix.
+  app.get('/api/prod/of/:id/fiche.pdf', { preHandler: exige('production.of', 'lire'), schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } } }, async (req, reply) => {
+    const FU = require('./fiches-uniques');
+    const of = (await pool.query('select * from prod.of where id = $1', [req.params.id])).rows[0];
+    if (!of) return reply.code(404).send({ erreur: 'introuvable', message: 'Ordre de fabrication introuvable.' });
+    // 0.20.0 : OF d'une commande Studio → FF de techniques.documents (sinon générée à la volée depuis la version technique)
+    const doc = (await pool.query(of.technique_version_id
+      ? `select f.chemin from techniques.documents d join commercial.fichiers f on f.id = d.fichier_id where d.of_id = $1 and d.type = 'FF' and not f.annule order by d.cree_le desc, d.id desc limit 1`
+      : `select f.chemin from fiches.documents d join commercial.fichiers f on f.id = d.fichier_id where d.of_id = $1 and d.type = 'FF' and not f.annule order by d.cree_le desc, d.id desc limit 1`, [of.id])).rows[0];
+    let octets;
+    if (doc) octets = require('./routes-fichiers').lireOctets(doc.chemin);
+    else if (of.technique_version_id) {
+      const T = await require('./techniques').lignesOFTechnique(pool, of);
+      octets = Buffer.from((await FU.apercu(pool, 'FF', { commande: of.commande_numero, client: of.client_nom, livraison: of.date_livraison ? new Date(of.date_livraison).toISOString().slice(0, 10) : '',
+        date_creation: new Date(of.cree_le).toISOString().slice(0, 10), of_numero: of.numero, of_id: Number(of.id), valide: T.valide, statut_txt: 'OF lancé' }, T.lignes)).octets);
+    } else {
+      const { fiche, ligne } = await FU.lignesOF(pool, of);
+      octets = Buffer.from((await FU.apercu(pool, 'FF', { commande: of.commande_numero, client: of.client_nom, livraison: of.date_livraison ? new Date(of.date_livraison).toISOString().slice(0, 10) : '',
+        date_creation: new Date(of.cree_le).toISOString().slice(0, 10), of_numero: of.numero, of_id: Number(of.id),
+        valide: fiche && fiche.valide_par_nom ? { par: fiche.valide_par_nom, le: new Date(fiche.valide_le).toISOString().slice(0, 10) } : null, statut_txt: 'OF lancé' }, [ligne])).octets);
+    }
+    reply.header('content-type', 'application/pdf').header('content-disposition', `inline; filename="fiche-${of.numero}.pdf"`);
+    return reply.send(octets);
   });
 
   app.get('/api/prod/of/:id', { preHandler: exige('production.of', 'lire'), schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } } },
@@ -119,6 +144,8 @@ module.exports = async function routesProd(app) {
     const cmd = (await c.query(`select id, donnees from commercial.documents where collection = 'orders' and id = $1`, [b.commande_id])).rows[0];
     if (!cmd) return erreur(reply, 404, 'commande_introuvable', 'Commande introuvable.');
     if (['annule', 'annulee'].includes(cmd.donnees.status)) return erreur(reply, 400, 'commande_annulee', 'Cette commande est annulée : elle ne lance pas d’OF.');
+    // 0.20.0 : commande du Studio en attente de l'accord client → aucun OF (validation d'abord)
+    if (cmd.donnees.status === 'attente_accord') return erreur(reply, 409, 'attente_accord', `La commande ${cmd.donnees.number} attend l’accord du client : validez-la avant de lancer la production.`);
     const p = (await c.query('select * from pf.produits where id = $1 and annule = false', [b.produit_id])).rows[0];
     if (!p) return erreur(reply, 404, 'produit_introuvable', 'Produit fini introuvable (ou annulé).');
     const taillant = (p.taillant || []).map(String);
@@ -130,19 +157,23 @@ module.exports = async function routesProd(app) {
     const gamme = await PR.gammeActive(c, p.id);
     const besoins = await PR.construireBesoins(c, { produit_id: p.id, tailles_couleurs: b.tailles_couleurs, bom_version_id: bom ? bom.id : null });
     const ca = (await c.query('select libelle from pf.codes_article where code = $1', [p.code_article])).rows[0];
+    const TQ = require('./techniques');
+    const tv = await TQ.versionPourOF(c, cmd.id, p.id);   // 0.20.0 : version technique validée (commande Studio), sinon null
     const num = await numero(c, 'of', b.date_lancement || jour());
     const of = (await c.query(`insert into prod.of (numero, date_lancement, commande_id, commande_numero, client_id, client_nom, produit_id,
-        tailles_couleurs, date_livraison, bom_version_id, gamme_version_id, besoins, fiche, produit_version, remarques, cree_par)
-      values ($1, coalesce($2::date, current_date), $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $13, $14, $15, $16) returning id`,
+        tailles_couleurs, date_livraison, bom_version_id, gamme_version_id, besoins, fiche, produit_version, remarques, cree_par, technique_version_id)
+      values ($1, coalesce($2::date, current_date), $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $13, $14, $15, $16, $17) returning id`,
       [num, b.date_lancement || null, String(cmd.id), String(cmd.donnees.number || ''), String(cmd.donnees.client?.id || cmd.donnees.client_id || ''),
         String(cmd.donnees.client?.name || cmd.donnees.clientName || ''), p.id, JSON.stringify(b.tailles_couleurs), b.date_livraison || null,
         besoins.bom_version_id, gamme ? gamme.id : null, JSON.stringify(besoins.lignes),
-        JSON.stringify(PR.ficheSansPrix(p, ca?.libelle)), p.version, txt(b.remarques, 500), req.utilisateur.id])).rows[0];
+        JSON.stringify(PR.ficheSansPrix(p, ca?.libelle)), p.version, txt(b.remarques, 500), req.utilisateur.id, tv])).rows[0];
+    if (tv) await TQ.passerEnProduction(c, cmd.id, p.id);
     await c.query(`insert into prod.of_parties (of_id, partie, etat) values ($1, 1, 'en_attente'), ($1, 2, $2), ($1, 3, 'en_attente')`,
       [of.id, (p.marquages || []).length ? 'en_attente' : 'sans_objet']);
     const reservations = await PR.reserverPourOF(c, req.utilisateur, num, besoins.lignes);
+    const v2 = await require('./circuit').initialiserV2(c, of.id, p);   // 0.22.0 : produit rattaché à un atelier → circuit par étapes
     await S.auditer(c, req, 'of_cree', { entite: 'of', entiteId: num,
-      details: { commande: String(cmd.donnees.number || cmd.id), produit: p.reference, pieces: piecesDe(b), reservations: reservations.length, sans_bom: !besoins.lignes.length } });
+      details: { commande: String(cmd.donnees.number || cmd.id), produit: p.reference, pieces: piecesDe(b), reservations: reservations.length, sans_bom: !besoins.lignes.length, circuit: v2 ? 'v2' : 'v1' } });
     reply.code(201);
     return detailOF(c, of.id);
   }).catch(capte(reply)));
@@ -156,7 +187,8 @@ module.exports = async function routesProd(app) {
     const of = (await c.query('select * from prod.of where id = $1 for update', [req.params.id])).rows[0];
     if (!of) return erreur(reply, 404, 'introuvable', 'Ordre de fabrication introuvable.');
     if (of.statut === 'annule') return erreur(reply, 400, 'deja_annule', 'Cet OF est déjà annulé.');
-    const entame = (await c.query('select count(*)::int n from prod.of_validations where of_id = $1 and annule = false', [of.id])).rows[0].n;
+    const entame = (await c.query(`select ((select count(*) from prod.of_validations where of_id = $1 and annule = false)
+      + (select count(*) from prod.of_declarations where of_id = $1 and annule = false and action <> 'commencer'))::int n`, [of.id])).rows[0].n;
     if (entame) return erreur(reply, 400, 'of_entame', 'Des parties de cet OF ont déjà été validées : faites annuler la validation par un responsable autorisé.');
     await PR.annulerReservations(c, of.numero);
     await c.query(`update prod.of set statut = 'annule', annule_motif = $2, version = version + 1, maj_le = now() where id = $1`, [of.id, txt(req.body.motif, 300)]);
@@ -171,6 +203,7 @@ module.exports = async function routesProd(app) {
   }, async (req, reply) => transaction(async (c) => {
     const of = (await c.query('select * from prod.of where id = $1 for update', [req.params.id])).rows[0];
     if (!of) return erreur(reply, 404, 'introuvable', 'Ordre de fabrication introuvable.');
+    if (of.circuit === 'v2') return erreur(reply, 409, 'circuit_v2', 'Cet OF suit le circuit par ateliers : déclarez les étapes (coupe, contrôle, marquage, assemblage, finition).');
     if (['annule', 'termine'].includes(of.statut)) return erreur(reply, 400, 'of_ferme', 'Cet OF est ' + (of.statut === 'annule' ? 'annulé' : 'terminé') + '.');
     const parties = (await c.query('select id, partie, etat from prod.of_parties where of_id = $1 order by partie', [of.id])).rows;
     const p = parties.find((x) => x.partie === req.params.n);
@@ -196,6 +229,7 @@ module.exports = async function routesProd(app) {
     const of = (await c.query('select * from prod.of where id = $1 for update', [req.params.id])).rows[0];
     if (!of) return erreur(reply, 404, 'introuvable', 'Ordre de fabrication introuvable.');
     if (['annule', 'termine'].includes(of.statut)) return erreur(reply, 400, 'of_ferme', 'Cet OF est ' + (of.statut === 'annule' ? 'annulé' : 'terminé') + '.');
+    if (of.circuit === 'v2') return erreur(reply, 409, 'circuit_v2', 'Cet OF suit le circuit par ateliers : déclarez les étapes (coupe, contrôle, marquage, assemblage, finition).');
     const n = req.params.n;
     const parties = (await c.query('select id, partie, etat, qtes_validees from prod.of_parties where of_id = $1 order by partie for update', [of.id])).rows;
     const p = parties.find((x) => x.partie === n);

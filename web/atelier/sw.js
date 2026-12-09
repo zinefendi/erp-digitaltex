@@ -2,7 +2,7 @@
 // Coquille en cache pour que la dernière liste et les fiches consultées restent lisibles
 // en cas de coupure Wi-Fi ; les appels /api/ ne sont JAMAIS servis du cache (les validations
 // et pointages sont mis en file par atelier.js et envoyés au retour du réseau).
-const CACHE = 'atelier-v1';
+const CACHE = 'atelier-v7';   // 0.22.20 : motif remonte au-dessus du clavier   // 0.22.3 : code produit = patronage
 const COQUILLE = [
   '/atelier/', '/atelier/index.html', '/atelier/atelier.js', '/atelier/atelier.css',
   '/atelier/manifest.webmanifest', '/atelier/icon-192.png', '/atelier/icon-512.png',
@@ -13,7 +13,7 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((cles) => Promise.all(cles.filter((k) => k !== CACHE).map((k) => k.delete(cles ? k : CACHE)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((cles) => Promise.all(cles.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {

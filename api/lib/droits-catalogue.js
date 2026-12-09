@@ -13,7 +13,8 @@ const MODULES = [
   [1, 'infographie', 'Infographie', [
     ['studio', 'Studio 3D', SANS('valider', 'annuler')],
     ['fiches', 'Fiches techniques', SANS('annuler')],
-    ['catalogue', 'Catalogue et modèles 3D', SANS('valider', 'annuler')],
+    // 0.21.0 (migration 025) : « Produits 3D » devient « Paramètres produit 3D »
+    ['catalogue', 'Paramètres produit 3D (modèles 3D, zones, couleurs, sections, tarifs)', SANS('valider', 'annuler')],
     ['lookbook', 'Lookbook vêtements de travail', SANS('annuler')],
   ]],
   [2, 'commercial', 'Gestion commerciale', [
@@ -27,10 +28,11 @@ const MODULES = [
     ['reglements', 'Avances et règlements', SANS('supprimer')],
     // 0.7.0 : articles et prestations vendus hors Studio (créés par le commercial ou le comptable)
     ['articles', 'Articles et prestations (hors Studio)', SANS('valider', 'annuler')],
-    // 0.8.0 : produits finis (référence serveur, BOM, gamme, marquages, prix) — rien n'est supprimé
-    ['produits_finis', 'Produits finis (références, BOM, gamme)', SANS('supprimer')],
+    // 0.8.0 : produits finis (référence serveur, BOM, gamme, marquages, prix)
+    // 0.19.0 (migration 022) : « supprimer » = seulement un produit jamais utilisé ; sinon il s'annule
+    ['produits_finis', 'Produits finis (références, BOM, gamme, codes-barres)', TOUT],
     // 0.15.0 : codes-barres produit (un par taille × couleur, code sachet distinct)
-    ['codes_barres', 'Codes-barres produit', ['lire', 'creer', 'modifier', 'exporter']],
+    ['codes_barres', 'Codes-barres produit', ['lire', 'creer', 'modifier', 'supprimer', 'exporter']], // 0.19.1 : supprimer (migration 023)
   ]],
   [3, 'compta_clients', 'Comptabilité clients', [
     ['comptes', 'Comptes clients et échéances', ['lire', 'modifier', 'exporter']],
@@ -92,6 +94,8 @@ const MODULES = [
     ['etiquettes', 'Étiquettes, fibres et entretien', ['lire', 'modifier']],
     ['audit', 'Journal d’audit', ['lire', 'exporter']],
     ['sauvegardes', 'Sauvegardes et restauration', ['lire', 'valider']],
+    // 0.20.0 (migration 024) : saisons choisies à chaque fiche
+    ['saisons', 'Saisons', ['lire', 'creer', 'modifier']],
   ]],
   // 0.7.0 (migration 006) : module demandé par le comptable — retenues à la source gérées à part
   [11, 'compta_generale', 'Comptabilité générale', [
@@ -99,6 +103,17 @@ const MODULES = [
     ['journaux', 'Journaux, écritures et balance', ['lire', 'exporter']],
     ['plan', 'Plan comptable', ['lire', 'modifier']],
     ['valorisation', 'Valorisation des stocks (CMUP)', ['lire', 'exporter']],
+  ]],
+  // 0.20.0 (migration 024) : personnes (salariés et ouvriers), base de la future paie
+  [12, 'rh', 'Ressources humaines', [
+    ['personnes', 'Personnes (salariés et ouvriers)', ['lire', 'creer', 'modifier']],
+  ]],
+  // 0.22.18 (migration 034) : module qualité ISO 9001 — documents, non-conformités,
+  // actions correctives, risques, évaluation des fournisseurs, audits, indicateurs,
+  // revue de direction. Servi par /api/qualite/* ; le code de fonction reste `etat.qualite`.
+  [13, 'etat', 'Qualité (ISO 9001)', [
+    ['qualite', 'Système qualité : documents, non-conformités, actions, risques, fournisseurs, audits, indicateurs',
+      ['lire', 'creer', 'modifier', 'valider', 'exporter']],
   ]],
 ];
 
@@ -109,6 +124,8 @@ const VISIBILITES = [
   ['couts', 'Coûts de revient', 'Coûts de revient et valorisation des stocks'],
   ['masse_salariale', 'Masse salariale', 'Totaux de paie (sans le détail par salarié)'],
   ['salaires', 'Salaires individuels', 'Salaire et bulletin de chaque salarié'],
+  // 0.17.0 (migration 018) : prix de vente des produits pour le visuel client, sans coûts ni montants des documents
+  ['prix_produits', 'Prix de vente des produits', 'Prix unitaire de vente des produits finis et des lignes de commande en préparation (visuel client), sans coûts, marges ni montants des documents'],
 ];
 
 // Raccourcis de la matrice CDC : T = tout, G = gestion (toutes les actions applicables), L = lecture.
@@ -118,7 +135,8 @@ const MATRICE = {
     modules: { '*': 'L' },
     visibilites: ['prix', 'encours', 'achats', 'couts', 'masse_salariale'],
     // paie : synthèse seulement
-    remplace: { 'paie.*': null, 'paie.journal': 'L' },
+    // 0.22.18 : la direction tient et approuve le système qualité (toutes les actions)
+    remplace: { 'paie.*': null, 'paie.journal': 'L', 'etat.qualite': 'G' },
   },
   commercial: {
     modules: { infographie: 'L', commercial: 'G', production: 'L', bom: 'L', stock_mp: 'L', stock_pf: 'L' },
@@ -126,16 +144,22 @@ const MATRICE = {
       // les factures et avoirs émis ne s'annulent que par la Comptabilité
       'commercial.factures': SANS('annuler'), 'commercial.avoirs': SANS('annuler'),
       // 0.15.0 : le commercial lance les OF de ses commandes validées et imprime les étiquettes
-      'production.etiquettes': 'G' },
+      'production.etiquettes': 'G',
+      // 0.20.0 : le commercial gère la liste des saisons
+      'parametres.saisons': ['lire', 'creer', 'modifier'] },
     visibilites: ['prix', 'encours'],
   },
   infographie: {
     modules: { infographie: 'G', commercial: 'L', production: 'L', bom: 'G', stock_mp: 'L', stock_pf: 'L' },
     // 0.6.0 (migration 005) : commandes et clients créés depuis le Studio, toujours sans voir les prix
     remplace: { 'commercial.commandes': ['lire', 'creer', 'modifier'], 'commercial.clients': ['lire', 'creer', 'modifier'],
-      // 0.8.0 : l'infographiste crée et modifie des produits finis, mais ne voit AUCUN prix (masquage serveur)
-      'commercial.produits_finis': ['lire', 'creer', 'modifier'] },
-    visibilites: [],
+      // 0.21.0 (migration 025) : lecture seule — une référence se crée et se modifie dans Commercial › Produits finis
+      // (l'infographiste relie un modèle 3D à une référence existante depuis « Paramètres produit 3D »)
+      'commercial.produits_finis': 'L',
+      // 0.20.0 : saison choisie à chaque fiche (lecture de la liste)
+      'parametres.saisons': 'L' },
+    // 0.17.0 : prix de vente des produits (visuel client chiffré) — jamais coûts, marges ni montants des documents
+    visibilites: ['prix_produits'],
   },
   comptabilite: {
     modules: { infographie: 'L', commercial: 'L', compta_clients: 'G', compta_fournisseurs: 'G', compta_generale: 'G', production: 'L', bom: 'L', stock_mp: 'L', stock_pf: 'L' },
@@ -145,7 +169,7 @@ const MATRICE = {
   production: {
     modules: { infographie: 'L', commercial: 'L', production: 'G', bom: 'L', stock_mp: 'L', stock_pf: 'L' },
     remplace: { 'commercial.*': null, 'commercial.commandes': 'L', 'commercial.bl': 'L', 'commercial.produits_finis': 'L', 'commercial.codes_barres': 'L',
-      'stock_mp.sorties': 'G', 'stock_pf.entrees': 'G' },
+      'stock_mp.sorties': 'G', 'stock_pf.entrees': 'G', 'rh.personnes': 'L' },
     visibilites: [],
   },
   magasin: {
@@ -154,7 +178,7 @@ const MATRICE = {
     visibilites: [],
   },
   rh_paie: {
-    modules: { paie: 'G' },
+    modules: { paie: 'G', rh: 'G' },
     remplace: { 'production.pointage': 'L', 'parametres.baremes_paie': 'L' },
     visibilites: ['salaires', 'masse_salariale'],
   },

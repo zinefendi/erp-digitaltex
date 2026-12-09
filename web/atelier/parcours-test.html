@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcours de test — Fait + rebut · Atelier DIGITAL-TEX</title>
+<style>
+/* ============================================================
+   1. LE POSTE DE TRAVAIL (chrome de test) — graphite d'atelier
+   ============================================================ */
+:root{
+  --sol:#12151a; --sol2:#1a1f26; --rail:#232a33; --trait:#323c48;
+  --encre:#e8edf3; --encre2:#98a5b5; --signal:#f0a02a;
+  --ok:#3fbf7f; --ko:#e2564b;
+  --vert:#14532d; --vert-clair:#dcfce7; --texte:#1f2937; --mute:#6b7280; --rouge:#b91c1c;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:
+    radial-gradient(1200px 600px at 50% -10%, #26303c 0%, transparent 70%),
+    repeating-linear-gradient(0deg, transparent 0 47px, rgba(255,255,255,.022) 47px 48px),
+    repeating-linear-gradient(90deg, transparent 0 47px, rgba(255,255,255,.022) 47px 48px),
+    var(--sol);
+  color:var(--encre);
+  font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+.etabli{display:grid;gap:18px;padding:18px;max-width:1640px;margin:0 auto;align-items:start}
+@media(min-width:1180px){
+  .etabli{grid-template-columns:300px minmax(0,560px) minmax(0,1fr);padding:26px 22px}
+}
+.micro{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--encre2);font-weight:700}
+
+/* --- bandeau --- */
+.haut{grid-column:1/-1;display:flex;gap:14px;align-items:center;flex-wrap:wrap;
+  border-bottom:1px solid var(--trait);padding-bottom:14px}
+.haut .marque{font-weight:800;font-size:15px;letter-spacing:.02em}
+.haut .marque span{color:var(--encre2);font-weight:500}
+.fil{flex:1}
+.etiquette-test{display:inline-flex;align-items:center;gap:8px;background:#3b2a10;border:1px solid #6b4a12;
+  color:#f6c37a;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:700}
+.etiquette-test::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--signal);
+  box-shadow:0 0 0 4px rgba(240,160,42,.18)}
+
+/* ============================================================
+   2. RAIL DES ÉTAPES
+   ============================================================ */
+.rail{background:var(--sol2);border:1px solid var(--trait);border-radius:14px;padding:16px}
+.rail h2{margin:0 0 4px;font-size:15px;font-weight:700}
+.rail .sous{color:var(--encre2);font-size:12.5px;margin:0 0 14px}
+.jauge{height:4px;background:#2b333d;border-radius:99px;overflow:hidden;margin-bottom:16px}
+.jauge i{display:block;height:100%;width:0;background:var(--ok);transition:width .35s ease}
+ol.etapes{list-style:none;margin:0;padding:0;display:grid;gap:2px;counter-reset:e}
+ol.etapes li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:9px 8px;border-radius:9px;
+  font-size:13.2px;line-height:1.35;color:var(--encre2);transition:background .2s,color .2s}
+ol.etapes li .n{font-family:var(--mono);font-size:11px;padding-top:2px;color:#5d6b7c;text-align:right}
+ol.etapes li.actif{background:#2a333f;color:#fff}
+ol.etapes li.actif .n{color:var(--signal)}
+ol.etapes li.fini{color:#7fbf9e}
+ol.etapes li.fini .n{color:var(--ok)}
+.rail .note{margin-top:14px;padding-top:12px;border-top:1px dashed var(--trait);font-size:12px;color:var(--encre2);line-height:1.5}
+.rail .note b{color:#cfd8e3}
+button.lien{background:none;border:0;color:#8fb6ff;font:inherit;font-size:12.5px;padding:0;text-decoration:underline;cursor:pointer}
+
+/* ============================================================
+   3. LA TABLETTE
+   ============================================================ */
+.support{display:flex;justify-content:center}
+.tablette{
+  width:100%;max-width:520px;background:#0b0d10;border-radius:30px;padding:13px;
+  box-shadow:0 30px 60px -20px rgba(0,0,0,.85),0 0 0 1px #2a323c inset,0 0 0 10px #171b21;
+  position:relative;
+}
+.tablette::after{content:"";position:absolute;left:50%;top:5px;transform:translateX(-50%);
+  width:56px;height:4px;border-radius:99px;background:#2f3742}
+.ecran{
+  background:#f4f5f2;color:var(--texte);border-radius:20px;overflow:hidden;
+  display:flex;flex-direction:column;height:min(76vh,700px);min-height:540px;
+  font-family:"Segoe UI",system-ui,sans-serif;
+}
+
+/* --- reproduit à l'identique les styles de /atelier/atelier.css --- */
+#app{display:flex;flex-direction:column;flex:1;min-height:0}
+#app>*{flex:0 0 auto}
+.barre{background:var(--vert);color:#fff;padding:11px 14px;display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.barre h1{font-size:17px;flex:1;margin:0}
+.barre .qui{font-size:12px;opacity:.9;text-align:right}
+.barre button.quitter,.barre button.retour{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:8px;padding:9px 12px;font-size:14px}
+.corps{flex:1 1 auto;overflow-y:auto;padding:12px}
+.carte{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:10px}
+.carte .numero{font-weight:700;font-size:16px}
+.carte .ligne2{color:var(--mute);font-size:13.5px;margin-top:2px}
+.carte .parts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.puce{border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;background:#e5e7eb;color:var(--mute)}
+.puce.en_cours{background:#fef3c7;color:#92400e}
+.puce.validee{background:var(--vert-clair);color:var(--vert)}
+.puce.sans_objet{background:#f3f4f6;color:#9ca3af}
+.gros{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:19px;font-weight:700;margin-top:10px;background:var(--vert);color:#fff}
+.gros.second{background:#fff;color:var(--texte);border:2px solid var(--vert)}
+.gros:disabled{opacity:.45}
+.entete-of{background:#fff;border-radius:12px;padding:14px;border:1px solid #e5e7eb}
+.entete-of .grille{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13.5px;margin-top:8px}
+.table-qte{width:100%;border-collapse:collapse;margin-top:10px;background:#fff}
+.table-qte th,.table-qte td{border:1px solid #e5e7eb;padding:8px 6px;text-align:center;font-size:14px}
+.table-qte th{font-size:12.5px;color:var(--mute);font-weight:600;background:#fafafa}
+.table-qte input::-webkit-outer-spin-button,.table-qte input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.table-qte input[type=number]{-moz-appearance:textfield}
+.table-qte input{width:100%;font-size:19px;text-align:center;padding:10px 2px;border:1px solid #d1d5db;border-radius:8px;min-width:0}
+.champ{margin-top:10px}
+.champ label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.champ input,.champ textarea{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:10px;font-size:16px}
+.champ textarea{min-height:62px}
+.info{color:var(--mute);font-size:12.5px}
+.badge{display:inline-block;border-radius:8px;padding:3px 9px;font-size:12.5px;font-weight:600}
+.b-att{background:#e5e7eb;color:var(--mute)}
+.b-crs{background:#fef3c7;color:#92400e}
+.b-ok{background:var(--vert-clair);color:var(--vert)}
+.erreur{background:#fee2e2;color:var(--rouge);border-radius:10px;padding:11px;margin-top:10px;font-size:14px;line-height:1.4}
+
+/* compléments propres au rebut (marqués) */
+.rebut-zone{margin-top:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:12px}
+.rebut-zone .titre{font-size:13px;font-weight:700;color:#9a3412;margin-bottom:2px}
+.rebut-zone .info{color:#b45309}
+.table-qte input.rebut{border-color:#fdba74;background:#fffbeb}
+.indice{font-size:11.5px;color:#b45309;margin-top:6px}
+
+/* ============================================================
+   4. JOURNAL RÉSEAU
+   ============================================================ */
+.journal{background:var(--sol2);border:1px solid var(--trait);border-radius:14px;padding:16px;min-width:0}
+.journal h2{margin:0 0 3px;font-size:15px}
+.journal .sous{color:var(--encre2);font-size:12.5px;margin:0 0 12px}
+.jr{font-family:var(--mono);font-size:11.6px;line-height:1.5;border-top:1px solid var(--trait);
+  padding:10px 0;display:grid;gap:5px}
+.jr:first-of-type{border-top:0}
+.jr .l1{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.verbe{font-weight:700;color:#9fd3ff}
+.chemin{color:#cfd8e3;word-break:break-all}
+.code{font-weight:700;padding:1px 6px;border-radius:5px}
+.code.c2{background:#123528;color:#6fe0a8}
+.code.c4{background:#3a1715;color:#ff9c93}
+.jr pre{margin:0;background:#0e1216;border:1px solid #242c36;border-radius:8px;padding:9px;overflow-x:auto;color:#b9c6d4;font-size:11.2px}
+.jr .dit{color:var(--encre2);font-size:11.4px}
+.vide{color:#67737f;font-size:12.5px;border:1px dashed var(--trait);border-radius:10px;padding:14px;text-align:center;line-height:1.5}
+.legende{margin-top:14px;padding-top:12px;border-top:1px dashed var(--trait);font-size:12px;color:var(--encre2);line-height:1.55}
+.legende code{background:#0e1216;border:1px solid #242c36;padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:11px;color:#c3d0de}
+
+/* --- clavier tactile simulé (test sur PC) --- */
+.ecran{position:relative}
+.clavier-sim[hidden]{display:none}
+.clavier-sim{position:absolute;left:0;right:0;bottom:0;background:#d7dbe0;border-top:1px solid #b9c0c8;
+  padding:8px 6px 10px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;z-index:12;
+  box-shadow:0 -10px 24px rgba(0,0,0,.18)}
+.clavier-sim button{background:#fff;border:0;border-radius:7px;height:42px;font-size:19px;font-weight:600;
+  color:#111;box-shadow:0 1px 0 #b3bac2}
+.clavier-sim button.sup{background:#c8ced6;font-size:14px}
+.clavier-sim button:active{background:#e8ebef}
+.clavier-sim .fin{grid-column:span 3;height:38px;background:#8e9aa6;color:#fff;font-size:15px}
+#app.clav{padding-bottom:250px}
+.switch{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;color:var(--encre2);cursor:pointer;
+  user-select:none;background:#1d232b;border:1px solid var(--trait);border-radius:999px;padding:7px 13px}
+.switch i{width:30px;height:17px;border-radius:99px;background:#3a444f;position:relative;transition:background .2s}
+.switch i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;
+  background:#8b98a6;transition:transform .2s,background .2s}
+.switch.on{color:#cfe9ff;border-color:#35506b}
+.switch.on i{background:#2c5f8a}
+.switch.on i::after{transform:translateX(13px);background:#9fd3ff}
+
+/* toast */
+#toast{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;
+  border-radius:10px;padding:11px 18px;font-size:14px;max-width:88%;z-index:9;opacity:0;pointer-events:none;
+  transition:opacity .2s,transform .2s;text-align:center}
+#toast.vu{opacity:1;transform:translateX(-50%) translateY(-4px)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="etabli">
+
+  <header class="haut">
+    <div class="marque">DIGITAL-TEX <span>· parcours de test</span></div>
+    <div class="fil"></div>
+    <label class="switch" id="basculer-clavier"><i></i> Clavier tactile simulé</label>
+    <div class="etiquette-test">Simulation — aucune écriture en base</div>
+  </header>
+
+  <!-- ============ RAIL DES ÉTAPES ============ -->
+  <aside class="rail">
+    <div class="micro">Scénario</div>
+    <h2 style="margin-top:6px">Déclarer un rebut au « fait »</h2>
+    <p class="sous">Suivez les étapes dans l'ordre. La tablette à droite se comporte comme la vraie.</p>
+    <div class="jauge"><i id="jauge"></i></div>
+    <ol class="etapes" id="rail"></ol>
+    <div class="note">
+      <b>À vérifier sur la vraie tablette :</b> le clavier numérique s'ouvre bien sur « dont rebut », le champ motif reste visible au-dessus du bouton, et le message d'erreur ne passe pas sous le clavier.
+    </div>
+    <div class="note">
+      <b>Ce test ne touche pas à l'ERP.</b> Les quantités et l'OF sont fictifs.<br>
+      <button class="lien" id="raz">Recommencer le parcours</button>
+    </div>
+  </aside>
+
+  <!-- ============ TABLETTE ============ -->
+  <div class="support">
+    <div class="tablette">
+      <div class="ecran">
+        <div id="app"></div>
+        <div id="toast"></div>
+        <div class="clavier-sim" id="clav-sim" hidden>
+          <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+          <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+          <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+          <button data-k="sup" class="sup">⌫</button><button data-k="0">0</button><button data-k="fin" class="sup">OK</button>
+          <button data-k="fermer" class="fin">Masquer le clavier</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ JOURNAL ============ -->
+  <aside class="journal">
+    <div class="micro">Trafic</div>
+    <h2 style="margin-top:6px">Ce que la tablette enverrait</h2>
+    <p class="sous">Chaque appui produit ici la requête réelle, corps compris.</p>
+    <div id="journal"><div class="vide">Aucun envoi pour l'instant.<br>Commencez par ouvrir la fiche de l'OF.</div></div>
+    <div class="legende">
+      Refus attendus : <code>motif_rebut_manquant</code> (motif vide) et <code>quantite_trop_grande</code> (fait + rebut au-delà du reste).<br>
+      Le rebut est refusé sur un <b>envoi</b> : il se déclare toujours au moment du « fait ».
+    </div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   État de la simulation
+   ============================================================ */
+const OF = {
+  id: 14, numero: 'OF-2026-0014', reference: 'P00126H',
+  client: 'Exemple — confection maille', livraison: '29/11/2026',
+  lignes: [
+    { taille: 'S',  couleur: 'Bleu Vethypro', reste: 5 },
+    { taille: 'M',  couleur: 'Bleu Vethypro', reste: 5 },
+    { taille: 'L',  couleur: 'Bleu Vethypro', reste: 5 },
+    { taille: 'XL', couleur: 'Bleu Vethypro', reste: 5 },
+  ],
+};
+const etat = {
+  vue: 'liste',            // liste | fiche | fait
+  controle: 'en_attente',  // en_attente | en_cours | terminee
+  declare: null,           // { fait, rebuts:[], motif }
+  etapesFaites: new Set(),
+  envois: [],
+};
+
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const total = () => OF.lignes.reduce((s, l) => s + l.reste, 0);
+
+/* ============================================================
+   Rail des étapes
+   ============================================================ */
+const ETAPES = [
+  { cle: 'ouvrir',  txt: "Ouvrir la fiche de l'OF dans la liste" },
+  { cle: 'commencer', txt: "Appuyer sur « Commencer » au contrôle après coupe" },
+  { cle: 'motif',   txt: "Saisir un rebut sans motif : le serveur doit refuser" },
+  { cle: 'trop',    txt: "Mettre un rebut plus grand que le fait : refus aussi" },
+  { cle: 'ok',      txt: "Rebut 2 pièces + motif → l'envoi passe" },
+  { cle: 'etat',    txt: "Vérifier l'état de l'étape et le journal" },
+];
+function dessinerRail() {
+  $('#rail').innerHTML = ETAPES.map((e, i) => {
+    const fini = etat.etapesFaites.has(e.cle);
+    const actif = !fini && ETAPES.findIndex((x) => !etat.etapesFaites.has(x.cle)) === i;
+    return `<li class="${fini ? 'fini' : actif ? 'actif' : ''}"><span class="n">${fini ? '✓' : String(i + 1).padStart(2, '0')}</span><span>${e.txt}</span></li>`;
+  }).join('');
+  $('#jauge').style.width = Math.round(100 * etat.etapesFaites.size / ETAPES.length) + '%';
+}
+const fait = (cle) => { if (!etat.etapesFaites.has(cle)) { etat.etapesFaites.add(cle); dessinerRail(); } };
+
+/* ============================================================
+   Journal réseau
+   ============================================================ */
+function journal(methode, chemin, corps, statut, code, dit) {
+  etat.envois.push({ methode, chemin, corps, statut, code, dit });
+  const j = $('#journal');
+  if (etat.envois.length === 1) j.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'jr';
+  d.innerHTML = `<div class="l1"><span class="verbe">${methode}</span><span class="chemin">${esc(chemin)}</span>
+      <span class="code c${String(statut)[0]}">${statut}${code ? ' ' + esc(code) : ''}</span></div>
+    ${corps ? `<pre>${esc(JSON.stringify(corps, null, 1))}</pre>` : ''}
+    ${dit ? `<div class="dit">${esc(dit)}</div>` : ''}`;
+  j.appendChild(d);
+  d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+let tm;
+function toast(t) {
+  const el = $('#toast'); el.textContent = t; el.classList.add('vu');
+  clearTimeout(tm); tm = setTimeout(() => el.classList.remove('vu'), 2600);
+}
+
+/* ============================================================
+   Écrans
+   ============================================================ */
+const BARRE = (titre, retour) => `<div class="barre">
+  ${retour ? '<button class="retour" id="ret">‹ Retour</button>' : ''}
+  <h1>${titre}</h1><button class="quitter" id="quit">Quitter</button></div>`;
+
+function vueListe() {
+  etat.vue = 'liste';
+  $('#app').innerHTML = `${BARRE('Mes ordres de fabrication')}
+  <div class="corps">
+    <div class="carte" id="carte-of" style="cursor:pointer">
+      <div class="numero">${OF.numero}</div>
+      <div class="ligne2">${OF.reference} · ${total()} pièces · livraison ${OF.livraison}</div>
+      <div class="parts">
+        <span class="puce validee">Coupe</span>
+        <span class="puce ${etat.controle === 'terminee' ? 'validee' : etat.controle === 'en_cours' ? 'en_cours' : 'en_attente'}">Contrôle</span>
+        <span class="puce sans_objet">Marquage</span>
+        <span class="puce en_attente">Assemblage</span>
+        <span class="puce en_attente">Finition</span>
+      </div>
+    </div>
+    <div class="carte" style="opacity:.55">
+      <div class="numero">OF-2026-0013</div>
+      <div class="ligne2">P00118H · 120 pièces · livraison 29/11/2026</div>
+      <div class="parts"><span class="puce validee">Coupe</span><span class="puce validee">Contrôle</span><span class="puce sans_objet">Marquage</span><span class="puce validee">Assemblage</span><span class="puce validee">Finition</span></div>
+    </div>
+    <div class="carte" style="opacity:.55">
+      <div class="numero">OF-2026-0012</div>
+      <div class="ligne2">P00113H · 60 pièces · livraison 29/11/2026</div>
+      <div class="parts"><span class="puce en_cours">Coupe</span><span class="puce en_attente">Contrôle</span><span class="puce sans_objet">Marquage</span><span class="puce en_attente">Assemblage</span><span class="puce en_attente">Finition</span></div>
+    </div>
+    <div class="info">OF de démonstration · 4 tailles × 5 pièces · les deux autres cartes sont inactives</div>
+  </div>`;
+  $('#carte-of').onclick = () => { fait('ouvrir'); vueFiche(); };
+  $('#quit').onclick = () => toast('Déconnexion simulée.');
+}
+
+function vueFiche() {
+  etat.vue = 'fiche';
+  const c = etat.controle;
+  const badge = c === 'terminee' ? '<span class="badge b-ok">Terminée</span>'
+    : c === 'en_cours' ? '<span class="badge b-crs">En cours</span>' : '<span class="badge b-att">En attente</span>';
+  const decl = etat.declare;
+  $('#app').innerHTML = `${BARRE('Ordre de fabrication', true)}
+  <div class="corps">
+    <div class="entete-of">
+      <div class="numero" style="font-weight:700;font-size:16px">${OF.numero}</div>
+      <div class="grille">
+        <div><span class="info">Référence</span><br><b>${OF.reference}</b></div>
+        <div><span class="info">Livraison</span><br><b>${OF.livraison}</b></div>
+        <div><span class="info">Atelier</span><br><b>Fabrication — maille</b></div>
+        <div><span class="info">Pièces</span><br><b>${total()}</b></div>
+      </div>
+    </div>
+
+    <div class="carte" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b style="font-size:15px">Contrôle après coupe</b>${badge}
+      </div>
+      <div class="ligne2" style="margin-top:6px">Reçu de la coupe : ${total()} pièces</div>
+      ${decl ? `<div class="ligne2" style="color:var(--rouge)">Déclaré : ${decl.fait} fait · <b>${decl.rebuts.reduce((s, r) => s + r.qte, 0)} rebuté(s)</b> · motif « ${esc(decl.motif)} »</div>` : ''}
+      ${c === 'en_attente' ? '<button class="gros" id="b-commencer">Commencer</button>' : ''}
+      ${c === 'en_cours' ? '<button class="gros" id="b-fait">Déclarer fait</button>' : ''}
+      ${c === 'terminee' ? `<div class="info" style="margin-top:10px">Étape clôturée : ${total() - 2} pièces envoyées, 2 rebutées.</div>` : ''}
+    </div>
+    ${c === 'terminee' ? '<button class="gros second" id="b-envoyer">Envoyer à l’assemblage</button>' : ''}
+  </div>`;
+
+  const quit = $('#quit'); if (quit) quit.onclick = () => toast('Déconnexion simulée.');
+  const ret = $('#ret'); if (ret) ret.onclick = vueListe;
+  const bc = $('#b-commencer');
+  if (bc) bc.onclick = () => {
+    journal('POST', `/api/prod/of/${OF.id}/etapes/controle/commencer`, { poste_id: 7 }, 201, null, 'Contrôle commencé.');
+    etat.controle = 'en_cours'; fait('commencer'); toast('Contrôle après coupe commencée.'); vueFiche();
+  };
+  const bf = $('#b-fait'); if (bf) bf.onclick = vueFait;
+  const be = $('#b-envoyer'); if (be) be.onclick = () => {
+    journal('POST', `/api/prod/of/${OF.id}/etapes/controle/envoyer`, { qtes: OF.lignes.map((l) => ({ taille: l.taille, couleur: l.couleur, qte: l.reste - (l.taille === 'M' ? 2 : 0) })).filter((q) => q.qte > 0) }, 201, null, 'Les 2 pièces rebutées ne partent pas.');
+    fait('etat'); toast('Envoyé : 18 pièces, 2 rebutées restent au rebut.');
+  };
+}
+
+function vueFait() {
+  etat.vue = 'fait';
+  $('#app').innerHTML = `${BARRE('Fait — Contrôle après coupe', true)}
+  <div class="corps">
+    <div class="info" style="margin-bottom:8px">${OF.numero} · ${OF.reference} · déclarez le fait et, s'il y en a, les pièces rebutées.</div>
+    <div class="rebut-zone">
+      <div class="titre">Motif du rebut</div>
+      <div class="info">Obligatoire dès qu'une pièce est rebutée — c'est lui qui alimente l'analyse des causes.</div>
+      <div class="champ"><input id="motif" maxlength="200" placeholder="ex. tache d'huile, couture décalée, tissu déchiré"></div>
+      <div class="indice">Une pièce rebutée n'entre jamais en stock et ne part pas à l'étape suivante.</div>
+    <table class="table-qte"><thead><tr><th>Taille</th><th>Couleur</th><th>Reste</th><th>Fait</th><th>dont rebut</th></tr></thead>
+      <tbody>${OF.lignes.map((l, k) => `<tr>
+        <td><b>${l.taille}</b></td><td style="font-size:12px">${l.couleur}</td><td>${l.reste}</td>
+        <td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" min="0" max="${l.reste}" value="${l.reste}" data-q="${k}"></td>
+        <td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" min="0" max="${l.reste}" value="0" data-r="${k}" class="rebut"></td>
+      </tr>`).join('')}</tbody></table>
+
+    </div>
+
+    <div class="champ"><label for="rem">Remarques</label><textarea id="rem" maxlength="500" placeholder="facultatif"></textarea></div>
+    <button class="gros" id="ok">Déclarer fait</button>
+    <div class="erreur" id="err" hidden></div>
+  </div>`;
+
+  const quit = $('#quit'); if (quit) quit.onclick = () => toast('Déconnexion simulée.');
+  $('#ret').onclick = vueFiche;
+  document.querySelectorAll('.table-qte td').forEach((td) => { const i = td.querySelector('input'); if (i) td.addEventListener('pointerup', (e) => { if (e.target !== i) { i.focus(); i.select(); } }); });
+  document.querySelectorAll('.table-qte input').forEach((i) => { i.addEventListener('input', () => { const v = i.value.replace(/[^0-9]/g,''); if (v !== i.value) i.value = v; }); });
+  $('#ok').onclick = () => envoyerFait();
+}
+
+/* ============================================================
+   Validation — mêmes règles que le serveur (circuit.js)
+   ============================================================ */
+function envoyerFait() {
+  const err = $('#err'); err.hidden = true;
+  const corps = {};
+  const qtes = OF.lignes.map((l, k) => ({ taille: l.taille, couleur: l.couleur, qte: +$(`[data-q="${k}"]`).value || 0 })).filter((q) => q.qte > 0);
+  const rebuts = OF.lignes.map((l, k) => ({ taille: l.taille, couleur: l.couleur, qte: +$(`[data-r="${k}"]`).value || 0 })).filter((r) => r.qte > 0);
+  const motif = ($('#motif').value || '').trim();
+  const rem = ($('#rem').value || '').trim();
+  if (qtes.length) corps.qtes = qtes;
+  if (rem) corps.remarques = rem;
+  if (rebuts.length) { corps.rebuts = rebuts; corps.motif_rebut = motif; }
+
+  const refus = (code, message, cle) => {
+    err.textContent = message; err.hidden = false; err.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    journal('POST', `/api/prod/of/${OF.id}/etapes/controle/fait`, corps, 400, code, message);
+    if (cle) fait(cle);
+  };
+
+  if (!qtes.length) return refus('qtes_manquantes', 'Indiquez les quantités faites.');
+  if (rebuts.length && motif.length < 3) {
+    return refus('motif_rebut_manquant', 'Indiquez le motif du rebut (au moins 3 caractères).', 'motif');
+  }
+  const trop = rebuts.find((r) => {
+    const q = (qtes.find((s) => s.taille === r.taille && s.couleur === r.couleur) || {}).qte || 0;
+    const l = OF.lignes.find((s) => s.taille === r.taille && s.couleur === r.couleur) || {};
+    return q + r.qte > l.reste + 1e-9;
+  });
+  if (trop) {
+    return refus('quantite_trop_grande', `« ${trop.taille} ${trop.couleur} » : fait + rebut dépasse le reste à faire.`, 'trop');
+  }
+
+  // accepté
+  journal('POST', `/api/prod/of/${OF.id}/etapes/controle/fait`, corps, 201, null,
+    `Déclaration ${etat.declare || 'enregistrée'} · ${rebuts.reduce((s, r) => s + r.qte, 0)} rebutée(s) sur ${qtes.reduce((s, q) => s + q.qte, 0)} faites.`);
+  etat.controle = 'terminee';
+  etat.declare = { fait: qtes.reduce((s, q) => s + q.qte, 0), rebuts, motif };
+  // le rebut réduit le reste réel de chaque ligne
+  for (const r of rebuts) { const l = OF.lignes.find((x) => x.taille === r.taille && x.couleur === r.couleur); if (l) l.reste = Math.max(0, l.reste - r.qte); }
+  fait('ok');
+  toast('Contrôle après coupe : déclaré fait.');
+  vueFiche();
+}
+
+/* --- clavier tactile simulé : montre ce que le clavier cache à l'écran --- */
+const clav = { on: false };
+function dessinerClavier() {
+  const el = $('#clav-sim'), app = $('#app');
+  el.hidden = !clav.on; app.classList.toggle('clav', clav.on);
+  $('#basculer-clavier').classList.toggle('on', clav.on);
+  if (clav.on) setTimeout(() => { const c = $('#app .corps'); if (c) c.scrollTop = c.scrollHeight; }, 60);
+}
+$('#basculer-clavier').onclick = () => { clav.on = !clav.on; dessinerClavier(); };
+$('#clav-sim').onclick = (ev) => {
+  const b = ev.target.closest('[data-k]'); if (!b) return;
+  const k = b.dataset.k;
+  if (k === 'fermer') { clav.on = false; return dessinerClavier(); }
+  if (k === 'fin') { const a = document.activeElement; if (a && a.blur) a.blur(); return; }
+  const cible = document.activeElement;
+  if (!cible || !cible.matches || !cible.matches('input, textarea')) return;
+  if (k === 'sup') cible.value = cible.value.slice(0, -1);
+  else cible.value = (cible.value + k).replace(/^0+(?=\d)/, '').slice(0, 4);
+  cible.dispatchEvent(new Event('input', { bubbles: true }));
+};
+document.addEventListener('focusin', (ev) => {
+  if (!clav.on || !ev.target.matches('input')) return;
+  const c = $('#app .corps'); if (!c) return;
+  setTimeout(() => {
+    const r = ev.target.getBoundingClientRect(), rc = c.getBoundingClientRect();
+    if (r.bottom > rc.bottom - 240) c.scrollTop += (r.bottom - rc.bottom + 260);
+  }, 80);
+});
+
+/* ============================================================
+   Démarrage
+   ============================================================ */
+$('#raz').onclick = () => {
+  etat.vue = 'liste'; etat.controle = 'en_attente'; etat.declare = null;
+  etat.etapesFaites.clear(); etat.envois = [];
+  OF.lignes.forEach((l) => { l.reste = 5; });
+  $('#journal').innerHTML = '<div class="vide">Aucun envoi pour l\'instant.<br>Commencez par ouvrir la fiche de l\'OF.</div>';
+  dessinerRail(); vueListe();
+};
+dessinerRail();
+if (location.hash === '#fait') { etat.controle = 'en_cours'; vueFait(); }
+else if (location.hash === '#fiche') { etat.controle = 'en_cours'; vueFiche(); }
+else vueListe();
+</script>
+</body>
+</html>

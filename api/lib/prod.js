@@ -24,6 +24,44 @@ async function bomActive(c, produit_id, bom_version_id = null) {
   return { id: Number(b.id), version: b.version, lignes };
 }
 
+/** 0.21.5 : la fiche produit (pf.produits.bom / .gamme, éditable dans Commercial › Produits finis) n'alimentait
+ *  PAS les versions (pf.boms / pf.gammes) lues au lancement d'un OF : un produit « complet » restait bloqué
+ *  « pas de nomenclature ni de gamme active ». On reprend la fiche en version 1 ACTIVE quand aucune n'existe. */
+async function assurerVersionsDepuisFiche(c, p, utilisateur_id = null) {
+  const fait = { bom: null, gamme: null };
+  const lignesBom = Array.isArray(p.bom) ? p.bom : [];
+  const lignesGam = Array.isArray(p.gamme) ? p.gamme : [];
+  const b0 = (await c.query(`select 1 from pf.boms where produit_id = $1 and statut = 'active' limit 1`, [p.id])).rows[0];
+  if (!b0 && lignesBom.length) {
+    const v = ((await c.query('select coalesce(max(version), 0) v from pf.boms where produit_id = $1', [p.id])).rows[0].v) + 1;
+    const b = (await c.query(`insert into pf.boms (produit_id, version, statut, origine, note, cree_par)
+      values ($1, $2, 'active', 'creation', $3, $4) returning id`,
+      [p.id, v, 'Reprise de la nomenclature saisie dans la fiche produit fini', utilisateur_id])).rows[0];
+    let o = 0;
+    for (const l of lignesBom) {
+      await c.query(`insert into pf.bom_lignes (bom_id, article_id, designation, unite, qte_base, par_taille, pu, ordre)
+        values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
+        [b.id, l.article_id || null, l.designation || l.matiere || '', l.unite || '',
+          +(l.qte ?? l.qte_base ?? 0), JSON.stringify(l.par_taille || {}), +(l.pu || 0), o++]);
+    }
+    fait.bom = Number(b.id);
+  }
+  const g0 = (await c.query(`select 1 from pf.gammes where produit_id = $1 and statut = 'active' limit 1`, [p.id])).rows[0];
+  if (!g0 && lignesGam.length) {
+    const v = ((await c.query('select coalesce(max(version), 0) v from pf.gammes where produit_id = $1', [p.id])).rows[0].v) + 1;
+    const g = (await c.query(`insert into pf.gammes (produit_id, version, statut, origine, note, cree_par)
+      values ($1, $2, 'active', 'creation', $3, $4) returning id`,
+      [p.id, v, 'Reprise de la gamme saisie dans la fiche produit fini', utilisateur_id])).rows[0];
+    let o = 0;
+    for (const op of lignesGam) {
+      await c.query(`insert into pf.gamme_operations (gamme_id, operation, temps_min, poste, ordre) values ($1, $2, $3, $4, $5)`,
+        [g.id, op.operation || '', +(op.temps_min ?? op.temps ?? 0), op.poste || '', o++]);
+    }
+    fait.gamme = Number(g.id);
+  }
+  return fait;
+}
+
 /** Gamme active d'un produit (null si le produit n'en a pas encore). */
 async function gammeActive(c, produit_id, gamme_version_id = null) {
   const g = gamme_version_id
@@ -139,4 +177,5 @@ function ficheSansPrix(produit, articleLibelle) {
   };
 }
 
-module.exports = { r4, EPS, leve, bomActive, gammeActive, construireBesoins, besoinsVsStock, reserverPourOF, annulerReservations, consommerReservations, reconstituerReservations, ficheSansPrix };
+module.exports = {
+  assurerVersionsDepuisFiche, r4, EPS, leve, bomActive, gammeActive, construireBesoins, besoinsVsStock, reserverPourOF, annulerReservations, consommerReservations, reconstituerReservations, ficheSansPrix };

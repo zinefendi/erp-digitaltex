@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Qualité ISO 9001 — DIGITAL-TEX</title>
+<style>
+  :root { --nuit:#0f2233; --or:#b8862b; --gris:#6b7280; --bord:#dce2e8; --fond:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         color:#1f2937; background:var(--fond); font-size:14px; }
+  header { background:var(--nuit); color:#fff; padding:14px 20px; display:flex;
+           align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.01em; }
+  header .badge { font-size:11px; border:1px solid #3c566d; padding:2px 8px;
+                  border-radius:10px; color:#cfe0ee; }
+  nav { display:flex; gap:2px; background:#fff; border-bottom:1px solid var(--bord);
+        padding:0 14px; overflow-x:auto; }
+  nav button { background:none; border:0; border-bottom:2px solid transparent;
+               padding:11px 14px; font:inherit; font-size:13px; color:var(--gris);
+               cursor:pointer; white-space:nowrap; }
+  nav button.on { color:var(--nuit); border-bottom-color:var(--nuit); font-weight:600; }
+  main { padding:18px 20px 60px; max-width:1240px; }
+  .panneau { display:none; }
+  .panneau.on { display:block; }
+  .barre { display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+  .barre h2 { font-size:15px; margin:0 auto 0 0; color:var(--nuit); }
+  button.act { background:var(--nuit); color:#fff; border:0; padding:8px 14px;
+               border-radius:4px; font:inherit; font-size:13px; cursor:pointer; }
+  button.act.sec { background:#fff; color:var(--nuit); border:1px solid var(--bord); }
+  button.act:hover { opacity:.9; }
+  table { width:100%; border-collapse:collapse; background:#fff;
+          border:1px solid var(--bord); font-size:12.5px; }
+  th { background:#eef2f6; text-align:left; padding:8px 9px; font-size:11.5px;
+       text-transform:uppercase; letter-spacing:.04em; color:#4b5563;
+       border-bottom:1px solid var(--bord); white-space:nowrap; }
+  td { padding:8px 9px; border-bottom:1px solid #eef1f4; vertical-align:top; }
+  tr:hover td { background:#fafcfe; }
+  .tag { font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:9px; white-space:nowrap; }
+  .ok { background:#d6efdc; color:#14532d; }
+  .part { background:#fdf0cf; color:#7a4a00; }
+  .nok { background:#fbdada; color:#8a1c1c; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+          gap:12px; margin-bottom:18px; }
+  .kpi { background:#fff; border:1px solid var(--bord); border-left:3px solid var(--nuit);
+         padding:12px 14px; }
+  .kpi .n { font-size:22px; font-weight:700; color:var(--nuit); display:block; }
+  .kpi .l { font-size:11px; color:var(--gris); text-transform:uppercase; letter-spacing:.05em; }
+  dialog { border:1px solid var(--bord); border-radius:6px; padding:0; width:min(560px,94vw); }
+  dialog form { padding:18px; display:grid; gap:10px; }
+  dialog h3 { margin:0 0 4px; font-size:15px; color:var(--nuit); }
+  label { font-size:12px; color:#374151; display:grid; gap:4px; }
+  input, select, textarea { font:inherit; font-size:13px; padding:7px 9px;
+                            border:1px solid var(--bord); border-radius:4px; width:100%; }
+  textarea { min-height:70px; resize:vertical; }
+  .ligne { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .aide { font-size:11.5px; color:var(--gris); }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size:11.8px; }
+  .erreur { background:#fdf3f3; border:1px solid #f3c9c9; color:#8a1c1c;
+            padding:10px 12px; border-radius:4px; margin-bottom:12px; font-size:12.5px; }
+  pre { background:#fff; border:1px solid var(--bord); padding:12px; overflow:auto;
+        font-size:12px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Système de management de la qualité — ISO 9001:2015</h1>
+  <span class="badge">DIGITAL-TEX</span>
+  <span class="badge" id="etat-module">connexion…</span>
+</header>
+
+<nav>
+  <button data-p="documents" class="on">Documents (7.5)</button>
+  <button data-p="nc">Non-conformités (8.7)</button>
+  <button data-p="actions">Actions correctives (10.2)</button>
+  <button data-p="risques">Risques (6.1)</button>
+  <button data-p="fournisseurs">Fournisseurs (8.4)</button>
+  <button data-p="audits">Audits internes (9.2)</button>
+  <button data-p="indicateurs">Indicateurs &amp; revue (9.1 / 9.3)</button>
+</nav>
+
+<main>
+  <div id="zone-erreur"></div>
+
+  <!-- ============================ DOCUMENTS ============================ -->
+  <section class="panneau on" id="p-documents">
+    <div class="barre">
+      <h2>Maître des documents — codification et version automatiques</h2>
+      <button class="act" onclick="ouvrirDoc()">Publier une version</button>
+    </div>
+    <p class="aide">La version n'est jamais saisie : elle est calculée par la base.
+       Une version publiée est immuable ; le contenu identique est refusé (empreinte SHA-256).</p>
+    <table>
+      <thead><tr><th>Code</th><th>Titre</th><th>Version</th><th>Statut</th>
+        <th>Approuvé le</th><th>Prochaine revue</th><th>Versions</th><th></th></tr></thead>
+      <tbody id="tb-documents"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ NC ============================ -->
+  <section class="panneau" id="p-nc">
+    <div class="barre">
+      <h2>Registre des non-conformités</h2>
+      <button class="act" onclick="ouvrirNC()">Déclarer une NC</button>
+    </div>
+    <table>
+      <thead><tr><th>Numéro</th><th>Détectée</th><th>Source</th><th>Gravité</th>
+        <th>Produit / OF</th><th>Description</th><th>Sort</th><th>Coût</th>
+        <th>Statut</th><th>Action</th></tr></thead>
+      <tbody id="tb-nc"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ ACTIONS ============================ -->
+  <section class="panneau" id="p-actions">
+    <div class="barre">
+      <h2>Actions correctives et vérification d'efficacité</h2>
+      <button class="act" onclick="ouvrirAction()">Créer une action</button>
+    </div>
+    <p class="aide">Aucune action n'est clôturée sans verdict d'efficacité — c'est l'exigence 10.2.</p>
+    <table>
+      <thead><tr><th>Numéro</th><th>NC</th><th>Plan</th><th>Responsable</th>
+        <th>Échéance</th><th>Efficacité</th><th></th></tr></thead>
+      <tbody id="tb-actions"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ RISQUES ============================ -->
+  <section class="panneau" id="p-risques">
+    <div class="barre">
+      <h2>Risques et opportunités</h2>
+      <button class="act" onclick="ouvrirRisque()">Ajouter</button>
+    </div>
+    <table>
+      <thead><tr><th>Numéro</th><th>Processus</th><th>Description</th><th>Nature</th>
+        <th>G</th><th>V</th><th>Criticité</th><th>Responsable</th><th>Statut</th></tr></thead>
+      <tbody id="tb-risques"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ FOURNISSEURS ============================ -->
+  <section class="panneau" id="p-fournisseurs">
+    <div class="barre">
+      <h2>Évaluation des fournisseurs et sous-traitants</h2>
+      <button class="act" onclick="ouvrirFournisseur()">Évaluer</button>
+    </div>
+    <p class="aide">Une évaluation de plus de 12 mois est signalée : c'est un écart en audit.</p>
+    <table>
+      <thead><tr><th>Référence</th><th>Nom</th><th>Catégorie</th><th>Qualité</th>
+        <th>Délai</th><th>Prix</th><th>Note</th><th>Statut</th><th>Évalué le</th></tr></thead>
+      <tbody id="tb-fournisseurs"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ AUDITS ============================ -->
+  <section class="panneau" id="p-audits">
+    <div class="barre">
+      <h2>Programme d'audit interne</h2>
+      <button class="act" onclick="ouvrirAudit()">Planifier un audit</button>
+    </div>
+    <table>
+      <thead><tr><th>Numéro</th><th>Processus</th><th>Auditeur</th><th>Audité</th>
+        <th>Prévu le</th><th>Réalisé le</th><th>Écarts</th><th>Statut</th></tr></thead>
+      <tbody id="tb-audits"></tbody>
+    </table>
+  </section>
+
+  <!-- ============================ INDICATEURS ============================ -->
+  <section class="panneau" id="p-indicateurs">
+    <div class="barre">
+      <h2>Indicateurs qualité et revue de direction</h2>
+      <button class="act sec" onclick="chargerRevue()">Générer le PV de revue</button>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <table>
+      <thead><tr><th>Indicateur</th><th>Valeur</th><th>Unité</th><th>Cible</th><th>État</th></tr></thead>
+      <tbody id="tb-indicateurs"></tbody>
+    </table>
+    <div id="zone-revue"></div>
+  </section>
+</main>
+
+<dialog id="dlg"><form id="form" method="dialog"></form></dialog>
+
+<script>
+'use strict';
+const API = '/api/qualite';
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function erreur(m) { $('#zone-erreur').innerHTML = m ? '<div class="erreur">' + esc(m) + '</div>' : ''; }
+async function api(chemin, opts) {
+  const r = await fetch(API + chemin, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.message || j.erreur || ('HTTP ' + r.status));
+  return j;
+}
+const dateCourte = (d) => {
+  if (!d) return '—';
+  const t = new Date(d);
+  if (isNaN(t)) return '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return p(t.getDate()) + '/' + p(t.getMonth() + 1) + '/' + t.getFullYear();
+};
+const badge = (txt, cls) => '<span class="tag ' + cls + '">' + esc(txt) + '</span>';
+
+/* ---------------------------- navigation ---------------------------- */
+document.querySelectorAll('nav button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('nav button').forEach((x) => x.classList.remove('on'));
+    document.querySelectorAll('.panneau').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    $('#p-' + b.dataset.p).classList.add('on');
+    charger(b.dataset.p);
+  };
+});
+
+const chargeurs = {
+  documents: async () => {
+    const { documents } = await api('/documents');
+    $('#tb-documents').innerHTML = documents.length ? documents.map((d) => `
+      <tr><td class="mono"><strong>${esc(d.code)}</strong></td><td>${esc(d.titre)}</td>
+      <td class="mono">v${d.version_majeure}.${d.version_mineure}</td>
+      <td>${badge(d.statut, d.statut === 'approuve' ? 'ok' : 'part')}</td>
+      <td>${dateCourte(d.approuve_le)}</td><td>${dateCourte(d.prochaine_revue)}</td>
+      <td>${d.nb_versions}</td>
+      <td><button class="act sec" onclick="voirCartouche('${esc(d.code)}')">Cartouche</button></td></tr>`).join('')
+      : '<tr><td colspan="8" class="aide">Aucun document approuvé. Publier une version pour commencer.</td></tr>';
+  },
+  nc: async () => {
+    const { non_conformites } = await api('/nc');
+    $('#tb-nc').innerHTML = non_conformites.length ? non_conformites.map((n) => `
+      <tr><td class="mono">${esc(n.numero)}</td><td>${dateCourte(n.detectee_le)}</td>
+      <td>${esc(n.source)}</td>
+      <td>${badge(n.gravite, n.gravite === 'critique' ? 'nok' : n.gravite === 'majeure' ? 'part' : '')}</td>
+      <td>${esc(n.produit_ref || '')}${n.of_numero ? ' / ' + esc(n.of_numero) : ''}</td>
+      <td>${esc(n.description)}</td><td>${esc(n.sort_decision || '—')}</td>
+      <td>${n.cout_dt || 0} DT</td>
+      <td>${badge(n.statut, n.statut === 'cloturee' ? 'ok' : n.statut === 'ouverte' ? 'nok' : 'part')}</td>
+      <td>${n.statut !== 'cloturee'
+        ? `<button class="act sec" onclick="cloturerNC(${n.id})">Clôturer</button>` : '—'}</td></tr>`).join('')
+      : '<tr><td colspan="10" class="aide">Registre vide.</td></tr>';
+  },
+  actions: async () => {
+    const { actions } = await api('/actions');
+    $('#tb-actions').innerHTML = actions.length ? actions.map((a) => `
+      <tr><td class="mono">${esc(a.numero)}</td><td class="mono">${esc(a.nc_numero || '—')}</td>
+      <td>${esc(a.plan)}</td><td>${esc(a.responsable || '')}</td><td>${dateCourte(a.echeance)}</td>
+      <td>${badge(a.efficacite, a.efficacite === 'efficace' ? 'ok' : a.efficacite === 'inefficace' ? 'nok' : 'part')}</td>
+      <td>${a.efficacite === 'a_verifier'
+        ? `<button class="act sec" onclick="verifier(${a.id},'efficace')">Efficace</button>
+           <button class="act sec" onclick="verifier(${a.id},'inefficace')">Inefficace</button>` : '—'}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="aide">Aucune action.</td></tr>';
+  },
+  risques: async () => {
+    const { risques } = await api('/risques');
+    $('#tb-risques').innerHTML = risques.length ? risques.map((r) => `
+      <tr><td class="mono">${esc(r.numero)}</td><td>${esc(r.processus || '')}</td>
+      <td>${esc(r.description)}</td><td>${esc(r.nature)}</td>
+      <td>${r.gravite}</td><td>${r.vraisemblance}</td>
+      <td>${badge(r.criticite, r.criticite >= 15 ? 'nok' : r.criticite >= 8 ? 'part' : 'ok')}</td>
+      <td>${esc(r.responsable || '')}</td><td>${esc(r.statut)}</td></tr>`).join('')
+      : '<tr><td colspan="9" class="aide">Registre vide.</td></tr>';
+  },
+  fournisseurs: async () => {
+    const { fournisseurs, evaluation_expiree } = await api('/fournisseurs');
+    if (evaluation_expiree && evaluation_expiree.length) {
+      erreur('Évaluation de plus de 12 mois : ' + evaluation_expiree.join(', '));
+    } else erreur('');
+    $('#tb-fournisseurs').innerHTML = fournisseurs.length ? fournisseurs.map((f) => `
+      <tr><td class="mono">${esc(f.reference)}</td><td>${esc(f.nom || '')}</td>
+      <td>${esc(f.categorie || '')}</td><td>${f.note_qualite}</td><td>${f.note_delai}</td>
+      <td>${f.note_prix}</td><td><strong>${f.note_globale}</strong></td>
+      <td>${badge(f.statut, f.statut === 'agree' ? 'ok' : f.statut === 'retire' ? 'nok' : 'part')}</td>
+      <td>${dateCourte(f.date_evaluation)}</td></tr>`).join('')
+      : '<tr><td colspan="9" class="aide">Aucun fournisseur évalué.</td></tr>';
+  },
+  audits: async () => {
+    const { audits } = await api('/audits');
+    $('#tb-audits').innerHTML = audits.length ? audits.map((a) => `
+      <tr><td class="mono">${esc(a.numero)}</td><td>${esc(a.processus || '')}</td>
+      <td>${esc(a.auditeur || '')}</td><td>${esc(a.audite || '')}</td>
+      <td>${dateCourte(a.date_prevue)}</td><td>${dateCourte(a.date_realisee)}</td>
+      <td>${a.ecarts_majeurs} / ${a.ecarts_mineurs}</td>
+      <td>${badge(a.statut, a.statut === 'cloture' ? 'ok' : a.statut === 'realise' ? 'part' : '')}</td></tr>`).join('')
+      : '<tr><td colspan="8" class="aide">Aucun audit planifié.</td></tr>';
+  },
+  indicateurs: async () => {
+    const { indicateurs, objectifs } = await api('/indicateurs');
+    const obj = {};
+    (objectifs || []).forEach((o) => { obj[o.indicateur] = o; });
+    $('#kpis').innerHTML = (indicateurs || []).slice(0, 4).map((i) => `
+      <div class="kpi"><span class="n">${esc(i.valeur)}<small style="font-size:12px"> ${esc(i.unite)}</small></span>
+      <span class="l">${esc(i.indicateur)}</span></div>`).join('');
+    $('#tb-indicateurs').innerHTML = (indicateurs || []).map((i) => {
+      const o = obj[i.indicateur];
+      let etat = '—';
+      if (o && o.cible != null) {
+        const v = Number(i.valeur), c = Number(o.cible);
+        const atteint = o.sens === 'baisse' ? v <= c : v >= c;
+        etat = badge(atteint ? 'atteint' : 'écart', atteint ? 'ok' : 'nok');
+      }
+      return `<tr><td>${esc(i.indicateur)}</td><td><strong>${esc(i.valeur)}</strong></td>
+        <td>${esc(i.unite)}</td><td>${o ? esc(o.cible) : '—'}</td><td>${etat}</td></tr>`;
+    }).join('');
+  },
+};
+async function charger(p) {
+  try { erreur(''); await (chargeurs[p] || (async () => {}))(); }
+  catch (e) { erreur('Chargement impossible : ' + e.message); }
+}
+
+/* ---------------------------- dialogue ---------------------------- */
+function dialogue(titre, champs, onSubmit) {
+  const dlg = $('#dlg'), form = $('#form');
+  form.innerHTML = '<h3>' + esc(titre) + '</h3>' + champs + `
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+      <button type="button" class="act sec" onclick="document.getElementById('dlg').close()">Annuler</button>
+      <button type="submit" class="act">Enregistrer</button></div>`;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const data = {};
+    new FormData(form).forEach((v, k) => { data[k] = v === '' ? null : v; });
+    try { await onSubmit(data); dlg.close(); charger(pActif()); erreur(''); }
+    catch (e) { erreur(e.message); }
+  };
+  dlg.showModal();
+}
+const pActif = () => (document.querySelector('nav button.on') || {}).dataset.p;
+
+function ouvrirDoc() {
+  dialogue('Publier une version de document', `
+    <div class="ligne">
+      <label>Type<select name="type_doc" required>
+        <option value="PRO">PRO — Procédure</option><option value="POL">POL — Politique</option>
+        <option value="MAN">MAN — Manuel</option><option value="INS">INS — Instruction</option>
+        <option value="FOR">FOR — Formulaire</option><option value="ENR">ENR — Enregistrement</option>
+      </select></label>
+      <label>Domaine<select name="domaine" required>
+        <option value="QUA">QUA — Qualité</option><option value="PRO">PRO — Production</option>
+        <option value="COM">COM — Commercial</option><option value="ACH">ACH — Achats</option>
+        <option value="RH">RH — Ressources humaines</option><option value="SI">SI — Système d'information</option>
+      </select></label></div>
+    <label>Code (laisser vide = attribué automatiquement)<input name="code" placeholder="PRO-QUA-001" /></label>
+    <label>Titre<input name="titre" required placeholder="Contrôle qualité en production" /></label>
+    <label>Niveau de révision<select name="niveau">
+      <option value="forme">Forme (v1.0 → v1.1)</option>
+      <option value="fond">Fond (v1.x → v2.0)</option></select></label>
+    <label>Clauses ISO<input name="clauses" placeholder="7.5.2, 8.6" /></label>
+    <label>Contenu<textarea name="contenu" required placeholder="Texte du document…"></textarea></label>`,
+    async (d) => {
+      await api('/documents/publier', { method: 'POST', body: JSON.stringify({
+        code: d.code || null, titre: d.titre, type_doc: d.type_doc, domaine: d.domaine,
+        niveau: d.niveau, contenu: d.contenu,
+        clauses_iso: (d.clauses || '').split(',').map((s) => s.trim()).filter(Boolean),
+      }) });
+    });
+}
+
+function ouvrirNC() {
+  dialogue('Déclarer une non-conformité', `
+    <div class="ligne">
+      <label>Source<select name="source" required>
+        <option value="production">Production</option><option value="client">Client</option>
+        <option value="reclamation">Réclamation</option><option value="fournisseur">Fournisseur</option>
+        <option value="audit">Audit</option></select></label>
+      <label>Gravité<select name="gravite" required>
+        <option value="mineure">Mineure</option><option value="majeure">Majeure</option>
+        <option value="critique">Critique</option></select></label></div>
+    <div class="ligne">
+      <label>Produit<input name="produit_ref" placeholder="P00126H" /></label>
+      <label>OF / paquet<input name="of_numero" placeholder="OF-2026-0123" /></label></div>
+    <label>Description<input name="description" required /></label>
+    <label>Confinement immédiat<input name="containment" placeholder="lot isolé" /></label>
+    <div class="ligne">
+      <label>Sort décidé<select name="sort_decision">
+        <option value="">—</option><option value="retouche">Retouche</option>
+        <option value="rebut">Rebut</option><option value="reclassement">Reclassement</option>
+        <option value="concession">Concession client</option><option value="avoir">Avoir</option>
+      </select></label>
+      <label>Coût (DT)<input name="cout_dt" type="number" step="0.001" value="0" /></label></div>`,
+    async (d) => { await api('/nc', { method: 'POST', body: JSON.stringify(d) }); });
+}
+
+function ouvrirAction() {
+  dialogue('Action corrective (10.2)', `
+    <label>Cause racine<input name="cause_racine" required placeholder="5 pourquoi : …" /></label>
+    <label>Méthode<select name="methode"><option value="5pourquoi">5 pourquoi</option>
+      <option value="8D">8D</option><option value="ishikawa">Ishikawa</option></select></label>
+    <label>Plan d'action<input name="plan" required /></label>
+    <div class="ligne">
+      <label>Responsable<input name="responsable" required /></label>
+      <label>Échéance<input name="echeance" type="date" required /></label></div>`,
+    async (d) => { await api('/actions', { method: 'POST', body: JSON.stringify(d) }); });
+}
+
+function ouvrirRisque() {
+  dialogue('Risque ou opportunité (6.1)', `
+    <label>Description<input name="description" required /></label>
+    <div class="ligne">
+      <label>Processus<input name="processus" placeholder="production" /></label>
+      <label>Nature<select name="nature"><option value="risque">Risque</option>
+        <option value="opportunite">Opportunité</option></select></label></div>
+    <div class="ligne">
+      <label>Gravité (1-5)<input name="gravite" type="number" min="1" max="5" value="3" required /></label>
+      <label>Vraisemblance (1-5)<input name="vraisemblance" type="number" min="1" max="5" value="3" required /></label></div>
+    <label>Action<input name="action" /></label>
+    <label>Responsable<input name="responsable" /></label>`,
+    async (d) => { await api('/risques', { method: 'POST', body: JSON.stringify(d) }); });
+}
+
+function ouvrirFournisseur() {
+  dialogue('Évaluer un fournisseur (8.4)', `
+    <label>Référence fournisseur<input name="reference" required placeholder="id fournisseur Gestion" /></label>
+    <label>Nom<input name="nom" /></label>
+    <label>Catégorie<select name="categorie"><option value="tissu">Tissu</option>
+      <option value="accessoire">Accessoire</option><option value="marquage">Marquage (sous-traitance)</option>
+      <option value="faconnage">Façonnage (sous-traitance)</option></select></label>
+    <div class="ligne">
+      <label>Qualité (1-5)<input name="note_qualite" type="number" min="1" max="5" value="4" required /></label>
+      <label>Délai (1-5)<input name="note_delai" type="number" min="1" max="5" value="4" required /></label></div>
+    <label>Prix (1-5)<input name="note_prix" type="number" min="1" max="5" value="3" required /></label>
+    <label>Commentaire<input name="commentaire" /></label>`,
+    async (d) => {
+      const { reference, ...reste } = d;
+      await api('/fournisseurs/' + encodeURIComponent(reference) + '/evaluer',
+        { method: 'POST', body: JSON.stringify(reste) });
+    });
+}
+
+function ouvrirAudit() {
+  dialogue('Planifier un audit interne (9.2)', `
+    <label>Processus audité<input name="processus" required placeholder="production" /></label>
+    <div class="ligne">
+      <label>Auditeur<input name="auditeur" required /></label>
+      <label>Audité<input name="audite" required /></label></div>
+    <label>Date prévue<input name="date_prevue" type="date" required /></label>
+    <label>Clauses<input name="clauses" placeholder="8.5, 8.6" /></label>
+    <p class="aide">Un auditeur ne peut pas auditer son propre travail : le serveur refuse.</p>`,
+    async (d) => {
+      await api('/audits', { method: 'POST', body: JSON.stringify({
+        processus: d.processus, auditeur: d.auditeur, audite: d.audite,
+        date_prevue: d.date_prevue,
+        clauses: (d.clauses || '').split(',').map((s) => s.trim()).filter(Boolean),
+      }) });
+    });
+}
+
+async function cloturerNC(id) {
+  try { await api('/nc/' + id, { method: 'PATCH', body: JSON.stringify({ statut: 'cloturee' }) }); charger('nc'); }
+  catch (e) { erreur(e.message); }
+}
+async function verifier(id, verdict) {
+  try {
+    await api('/actions/' + id + '/efficacite', { method: 'POST', body: JSON.stringify({ efficacite: verdict }) });
+    charger('actions');
+  } catch (e) { erreur(e.message); }
+}
+async function voirCartouche(code) {
+  try {
+    const { cartouche } = await api('/cartouche/' + encodeURIComponent(code));
+    dialogue('Cartouche — ' + code, `<pre>${esc(cartouche)}</pre>`, async () => {});
+  } catch (e) { erreur(e.message); }
+}
+async function chargerRevue() {
+  try {
+    const annee = new Date().getFullYear();
+    const { pv } = await api('/revue/' + annee);
+    $('#zone-revue').innerHTML = '<h2 style="font-size:15px;margin:22px 0 8px;color:#0f2233">' +
+      'PV de revue de direction ' + annee + ' — à compléter et signer</h2><pre>' + esc(pv) + '</pre>';
+  } catch (e) { erreur(e.message); }
+}
+
+/* ---------------------------- démarrage ---------------------------- */
+api('/sante').then((s) => {
+  $('#etat-module').textContent = 'module actif · ' + s.documents + ' doc · ' + s.nc + ' NC · '
+    + s.actions + ' actions · ' + s.audits + ' audits';
+  charger('documents');
+}).catch((e) => {
+  $('#etat-module').textContent = 'module indisponible';
+  erreur('Module qualité injoignable (' + e.message + '). Vérifier le montage des routes et la migration.');
+});
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
 'use strict';
-// Tests lot 0.15.0 : fiches techniques versionnées (jamais d'écrasement), « Basique », proposition → commande à compléter
-// sans numéro ni prix, validation commerciale (numéro à la validation, tampon, versions), OF bloqués sans BOM/gamme,
-// codes-barres (taille × couleur, sachet), fibres / entretien, étiquettes (une par pièce, codes stables), Excel,
-// traçabilité (connecté, sans montant), droits.
+// 0.20.0 (contrat v2) : les anciennes fiches (schéma Gestion `fiches`) sont un HISTORIQUE en lecture seule — routes GET
+// conservées, routes d'écriture 410 « remplace_v2 ». La chaîne aval (commande Studio terminée → validation commerciale →
+// OF bloqués sans BOM/gamme → codes-barres, fibres / entretien, étiquettes une par pièce, Excel, traçabilité) passe par
+// le flux v2 (Studio → techniques). Droits.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'); const os = require('os'); const path = require('path');
@@ -15,7 +15,6 @@ process.env.ERP_FICHIERS_DIR = path.join(TMP, 'fichiers');
 fs.writeFileSync(process.env.ERP_CATALOGUE_USINE, JSON.stringify({ catalog: [], shop: { articles: {} }, models: {} }));
 
 const { pool } = require('../lib/db');
-const { migrer } = require('../lib/migrations');
 const mdp = require('../lib/mdp');
 const D = require('../lib/droits');
 const E = require('../lib/etiquetage');
@@ -30,11 +29,10 @@ async function compte(cle, roles) {
   J[cle] = (await appel('POST', '/api/auth/connexion', { body: { identifiant: 'f.' + cle, mot_de_passe: 'Fiche-Polo-2026' } })).json().jeton;
 }
 const AN = new Date().getFullYear();
-let TISSU, CLIENT, FICHE, V1, BR, CMD;
+let TISSU, CLIENT, FICHE, CMD;
 
 test.before(async () => {
-  await require('./_base').viderBase();
-  await migrer(pool, { info: () => {} });
+  await require('./_base').preparerBases();
   D._viderCache();
   app = construire({ logger: false, limiteConnexion: 1000 }); await app.ready();
   for (const [k, r] of Object.entries({ admin: ['super_admin'], infographie: ['infographie'], commercial: ['commercial'], atelier: ['production'], magasin: ['magasin'] })) await compte(k, r);
@@ -63,88 +61,73 @@ test('étiquetage : clé EAN-13, Code 128, arabe en formes de présentation, fib
   assert.match(E.codeEtiquette(), /^[A-Z2-7]{10}$/);
 });
 
-test('Basique en premier ; fiche créée avec un produit spécifique (client sans marquage) ; aucun prix pour l’infographiste', async () => {
+// historique 0.15–0.19 inséré tel que la bascule l'a laissé (aucune route ne l'écrit plus)
+async function historique() {
+  const p = (await appel('POST', '/api/produits', { jeton: J.admin, body: { code_article: 'P', sexe: 'H', taillant: ['S', 'M', 'L'], designation: 'Polo piqué MC', prix_source: 'manuel', prix_ht: 30 } })).json();
+  const f = (await pool.query(`insert into fiches.fiches (produit_id, reference, client_id, client_nom, designation, version_courante) values ($1,$2,$3,'Magic Life','Polo piqué MC',2) returning id`, [p.id, p.reference, CLIENT])).rows[0].id;
+  const v1 = (await pool.query(`insert into fiches.versions (fiche_id, numero, statut, config_studio) values ($1, 1, 'proposee', '{"article":"polo","logo":"v1"}') returning id`, [f])).rows[0].id;
+  const v2 = (await pool.query(`insert into fiches.versions (fiche_id, numero, statut, config_studio, motif_modif) values ($1, 2, 'proposee', '{"article":"polo","logo":"v2"}', 'Logo agrandi') returning id`, [f])).rows[0].id;
+  const b = (await pool.query(`insert into fiches.brouillons (client_id, client_nom, origine, statut, lignes) values ($1, 'Magic Life', 'studio', 'acceptee_client', $2) returning id`,
+    [CLIENT, JSON.stringify([{ fiche_id: Number(f), fiche_version_id: Number(v2), version: 2, produit_id: p.id, reference: p.reference, detail: [{ couleur: 'Blanc', taille: 'M', qte: 3 }], pu: 30, remise: 5 }])])).rows[0].id;
+  return { produit: p, fiche: Number(f), v1: Number(v1), v2: Number(v2), brouillon: Number(b) };
+}
+let H;
+
+test('historique en lecture seule : bibliothèque, fiche, versions, comparaison, commandes 0.19 consultables (sans remise pour l’infographiste)', async () => {
+  H = await historique();
+  FICHE = { id: H.fiche, produit_id: H.produit.id, ref_produit: H.produit.reference };
   const cl = (await appel('GET', '/api/fiches/clients', { jeton: J.infographie })).json();
-  assert.deepEqual(cl[0], { id: '', nom: 'Basique', basique: true });
-  const r = await appel('POST', '/api/fiches', { jeton: J.infographie, body: { code_article: 'P', sexe: 'H', taillant: ['S', 'M', 'L'], client_id: CLIENT, designation: 'Polo piqué MC', config_studio: { article: 'polo', couleurs: ['Blanc'] } } });
-  assert.equal(r.statusCode, 201, r.body);
-  FICHE = r.json();
-  assert.equal(FICHE.ref_produit, `P001${String(AN).slice(2)}H`);
-  assert.equal(FICHE.etat, 'specifique', 'client sans marquage → spécifique');
-  assert.equal(FICHE.versions.length, 1); assert.equal(FICHE.versions[0].statut, 'brouillon');
-  V1 = FICHE.versions[0].id;
-  // codes-barres créés par taille (Code 128 interne, pas de préfixe GS1)
-  const cb = (await appel('GET', `/api/produits/${FICHE.produit_id}/codes-barres`, { jeton: J.commercial })).json();
-  assert.equal(cb.length, 3); assert.ok(cb.every((x) => x.type === 'CODE128' && /^DT\d{8}$/.test(x.code)));
-  assert.ok(!JSON.stringify(await appel('GET', `/api/produits/${FICHE.produit_id}`, { jeton: J.infographie }).then((x) => x.json())).includes('prix_ht'));
+  assert.ok(cl.length >= 2 && cl.every((c) => c.id && !/^basique$/i.test(c.nom)), 'uniquement des clients réels');
+  const L = (await appel('GET', '/api/fiches', { jeton: J.infographie })).json();
+  assert.ok(L.some((x) => x.id === H.fiche && x.client_libelle === 'Magic Life' && x.numero === 2));
+  const f = (await appel('GET', `/api/fiches/${H.fiche}`, { jeton: J.infographie })).json();
+  assert.deepEqual(f.versions.map((v) => v.numero), [2, 1]);
+  assert.equal((await appel('GET', `/api/fiches/versions/${H.v1}`, { jeton: J.infographie })).json().numero, 1);
+  const cmp = (await appel('GET', `/api/fiches/comparer/${H.v1}/${H.v2}`, { jeton: J.infographie })).json();
+  assert.deepEqual(cmp.differences.map((d) => d.champ), ['logo']);
+  const b = (await appel('GET', `/api/commandes-a-completer/${H.brouillon}`, { jeton: J.infographie })).json();
+  assert.equal(b.lignes[0].remise, undefined); assert.equal(b.lignes[0].pu, 30, 'prix unitaire (prix_produits) sans remise');
+  assert.ok((await appel('GET', '/api/commandes-a-completer', { jeton: J.commercial })).json().some((x) => x.id === H.brouillon));
+  assert.equal((await appel('GET', `/api/fiches/${H.fiche}`)).statusCode, 401, 'connexion obligatoire');
 });
 
-test('versions : brouillon modifiable, verrou 30 min, conflit refusé ; une version proposée est figée (trigger)', async () => {
-  let r = await appel('PUT', `/api/fiches/versions/${V1}`, { jeton: J.infographie, body: { version_ligne: 1, config_studio: { article: 'polo', couleurs: ['Blanc', 'Marine'] } } });
+test('écritures retirées : 410 « remplace_v2 » avec le nouveau chemin ; rien n’est écrit dans `fiches`', async () => {
+  const avant = (await pool.query('select (select count(*) from fiches.fiches) + (select count(*) from fiches.versions) + (select count(*) from fiches.brouillons) n')).rows[0].n;
+  const cas = [['POST', '/api/fiches', { code_article: 'P', sexe: 'H', client_id: CLIENT }, /studio\/commandes/],
+    ['PUT', `/api/fiches/versions/${H.v2}`, { version_ligne: 1 }, /Studio 3D/], ['POST', `/api/fiches/${H.fiche}/versions`, { depuis: H.v1, motif: 'essai long' }, /rouvrir/],
+    ['POST', `/api/fiches/versions/${H.v2}/proposer`, {}, /terminer/], ['POST', `/api/fiches/${H.fiche}/dupliquer`, {}, /Studio 3D/],
+    ['POST', `/api/fiches/${H.fiche}/archiver`, {}, /lecture seule/], ['DELETE', `/api/fiches/${H.fiche}`, undefined, /rien n’est supprimé/],
+    ['POST', `/api/fiches/${H.fiche}/client`, { client_id: CLIENT }, /lecture seule/],
+    ['PUT', `/api/commandes-a-completer/${H.brouillon}`, { version: 1, lignes: [] }, /Gestion/], ['POST', `/api/commandes-a-completer/${H.brouillon}/valider`, { version: 1 }, /valider-studio/],
+    ['POST', `/api/commandes-a-completer/${H.brouillon}/abandonner`, { version: 1, motif: 'abc' }, /abandonner/], ['POST', '/api/commandes/x/dupliquer', {}, /Studio 3D/],
+    ['POST', `/api/fiches/versions/${H.v2}/valider-modification`, { commande_id: 'x' }, /valider-studio|Gestion/]];
+  for (const [m, u, body, re] of cas) {
+    const r = await appel(m, u, { jeton: J.admin, body });
+    assert.equal(r.statusCode, 410, `${m} ${u} → ${r.body}`); assert.equal(r.json().erreur, 'remplace_v2'); assert.match(r.json().message, re);
+  }
+  assert.equal((await appel('POST', '/api/fiches', { body: {} })).statusCode, 401, 'même la réponse 410 demande une session');
+  assert.equal((await pool.query('select (select count(*) from fiches.fiches) + (select count(*) from fiches.versions) + (select count(*) from fiches.brouillons) n')).rows[0].n, avant);
+});
+
+test('commande Studio terminée puis validée par le commercial : numéro CMD, aucun OF à la validation (12.6), lancement bloqué sans BOM', async () => {
+  let c = (await appel('POST', '/api/studio/commandes', { jeton: J.infographie, body: { client_id: CLIENT, bc_client: 'BC-77' } })).json();
+  const r1 = await appel('POST', `/api/studio/commandes/${c.id}/lignes`, { jeton: J.infographie, body: { version: c.version, produit_id: H.produit.id, config_studio: { article: 'polo' },
+    detail: [{ couleur: 'Blanc', taille: 'M', qte: 3 }, { couleur: 'Blanc', taille: 'L', qte: 2 }] } });
+  assert.equal(r1.statusCode, 201, r1.body); c = r1.json();
+  let r = await appel('POST', `/api/studio/commandes/${c.id}/terminer`, { jeton: J.infographie, body: { version: c.version, cle_operation: 'fiches-test-' + Date.now() } });
   assert.equal(r.statusCode, 200, r.body);
-  r = await appel('PUT', `/api/fiches/versions/${V1}`, { jeton: J.infographie, body: { version_ligne: 1, config_studio: {} } });
-  assert.equal(r.json().erreur, 'conflit_version');
-  r = await appel('PUT', `/api/fiches/versions/${V1}`, { jeton: J.admin, body: { version_ligne: 2, config_studio: {} } });
-  assert.equal(r.statusCode, 423, 'verrou tenu par l’infographiste');
-  await assert.rejects(pool.query('delete from fiches.versions where id = $1', [V1]), /Suppression interdite/);
-});
-
-test('proposer : version figée, PDF avec identifiant caché, commande à compléter SANS numéro ni prix', async () => {
-  const r = await appel('POST', `/api/fiches/versions/${V1}/proposer`, { jeton: J.infographie, body: {} });
-  assert.equal(r.statusCode, 200, r.body);
-  BR = r.json().brouillon_id;
-  const v = (await pool.query('select statut, pdf_id from fiches.versions where id = $1', [V1])).rows[0];
-  assert.equal(v.statut, 'proposee');
-  await assert.rejects(pool.query(`update fiches.versions set config_studio = '{}' where id = $1`, [V1]), /figée/);
-  // PDF : identifiant caché relu par « Ouvrir un PDF… »
-  const f = (await pool.query('select chemin from commercial.fichiers where id = $1', [v.pdf_id])).rows[0];
-  const octets = fs.readFileSync(path.join(process.env.ERP_FICHIERS_DIR, f.chemin));
-  const o = await appel('POST', '/api/fiches/ouvrir-pdf', { jeton: J.infographie, body: octets, headers: { 'content-type': 'application/pdf' } });
-  assert.equal(o.statusCode, 200, o.body); assert.equal(o.json().version_id, V1);
-  // pas de commande CMD créée, pas de numéro consommé
-  assert.equal((await pool.query(`select count(*)::int n from commercial.documents where collection = 'orders'`)).rows[0].n, 0);
-  const b = (await appel('GET', `/api/commandes-a-completer/${BR}`, { jeton: J.infographie }));
-  assert.equal(b.statusCode, 200);
-  assert.ok(b.json().lignes.every((l) => l.pu === undefined), 'aucun prix pour l’infographiste');
-});
-
-test('nouvelle version : motif obligatoire ; la commande à compléter pointe sur la dernière version', async () => {
-  let r = await appel('POST', `/api/fiches/${FICHE.id}/versions`, { jeton: J.infographie, body: { depuis: V1, motif: 'ok' } });
-  assert.equal(r.statusCode, 400);
-  r = await appel('POST', `/api/fiches/${FICHE.id}/versions`, { jeton: J.infographie, body: { depuis: V1, motif: 'Logo agrandi au dos' } });
-  assert.equal(r.statusCode, 201, r.body);
-  const v2 = r.json().nouvelle_version_id;
-  r = await appel('POST', `/api/fiches/${FICHE.id}/versions`, { jeton: J.infographie, body: { depuis: V1, motif: 'Deuxième brouillon' } });
-  assert.equal(r.json().erreur, 'brouillon_existant');
-  r = await appel('POST', `/api/fiches/versions/${v2}/proposer`, { jeton: J.infographie, body: {} });
-  assert.equal(r.json().brouillon_id, BR, 'même commande à compléter');
-  const b = (await appel('GET', `/api/commandes-a-completer/${BR}`, { jeton: J.commercial })).json();
-  assert.equal(b.lignes.length, 1); assert.equal(b.lignes[0].version, 2); assert.equal(b.lignes[0].fiche_version_id, v2);
-  const cmp = (await appel('GET', `/api/fiches/comparer/${V1}/${v2}`, { jeton: J.infographie })).json();
-  assert.ok(Array.isArray(cmp.differences));
-});
-
-test('validation : contrôles, OF bloqué sans BOM/gamme, numéro CMD à la validation, nom + date, PDF tamponné', async () => {
-  let b = (await appel('GET', `/api/commandes-a-completer/${BR}`, { jeton: J.commercial })).json();
-  let r = await appel('POST', `/api/commandes-a-completer/${BR}/valider`, { jeton: J.commercial, body: { version: b.version } });
-  assert.equal(r.json().erreur, 'quantites_manquantes');
-  r = await appel('PUT', `/api/commandes-a-completer/${BR}`, { jeton: J.infographie, body: { version: b.version, lignes: [] } });
-  assert.equal(r.statusCode, 403, 'l’infographiste ne complète pas (prix)');
-  r = await appel('PUT', `/api/commandes-a-completer/${BR}`, { jeton: J.commercial, body: { version: b.version, bc_client: 'BC-77', lignes: [{ fiche_version_id: b.lignes[0].fiche_version_id, pu: 30, detail: [{ couleur: 'Blanc', taille: 'M', qte: 3 }, { couleur: 'Blanc', taille: 'L', qte: 2 }] }] } });
-  assert.equal(r.statusCode, 200, r.body);
-  b = r.json();
-  r = await appel('POST', `/api/commandes-a-completer/${BR}/valider`, { jeton: J.commercial, body: { version: b.version } });
-  assert.equal(r.statusCode, 201, r.body);
-  CMD = r.json().commande;
-  assert.equal(CMD.numero, `CMD-${AN}-0001`);
-  assert.equal(r.json().lancement.lances.length, 0);
-  assert.match(r.json().lancement.bloques[0].motif, /nomenclature/);
-  const v = (await pool.query(`select statut, valide_par_nom, pdf_valide_id, commande_numero from fiches.versions where fiche_id = $1 order by numero`, [FICHE.id])).rows;
-  assert.equal(v[1].statut, 'validee'); assert.equal(v[1].valide_par_nom, 'Compte commercial'); assert.ok(v[1].pdf_valide_id); assert.equal(v[1].commande_numero, CMD.numero);
+  CMD = { id: String(r.json().commande_id), numero: r.json().numero };
+  assert.match(CMD.numero, new RegExp(`^CMD-${AN}-\\d{4}$`));
+  r = await appel('POST', `/api/commandes/${CMD.id}/valider-studio`, { jeton: J.infographie, body: {} });
+  assert.equal(r.statusCode, 403, 'l’infographiste ne valide pas');
+  // 0.21.0 : version obligatoire (version de la commande Gestion)
+  r = await appel('POST', `/api/commandes/${CMD.id}/valider-studio`, { jeton: J.commercial, body: { version: (await pool.query(`select donnees->'version' v from commercial.documents where collection = 'orders' and id = $1`, [CMD.id])).rows[0].v } });
+  assert.ok([200, 201].includes(r.statusCode), r.body);
+  assert.equal((await pool.query('select count(*)::int n from prod.of')).rows[0].n, 0);
+  const lm = await appel('POST', `/api/prod/commandes/${CMD.id}/lancer-of`, { jeton: J.commercial, body: {} });
+  assert.equal(lm.statusCode, 200, lm.body); assert.match(lm.json().bloques[0].motif, /nomenclature/);
   const o = (await pool.query(`select donnees from commercial.documents where id = $1`, [CMD.id])).rows[0].donnees;
-  assert.equal(o.lines.length, 2); assert.equal(o.clientPO, 'BC-77'); assert.equal(o.origine.type, 'infographie');
-  const a = (await pool.query(`select count(*)::int n from noyau.audit where action in ('fiche_validee', 'commande_validee', 'of_lancement_bloque')`)).rows[0].n;
-  assert.equal(a, 3);
+  assert.equal(o.clientPO, 'BC-77'); assert.equal(o.status, 'en_cours');
 });
 
 test('OF lancés après BOM + gamme ; codes-barres ; étiquettes une par pièce, stables ; Excel ; traçabilité', async () => {
@@ -154,8 +137,8 @@ test('OF lancés après BOM + gamme ; codes-barres ; étiquettes une par pièce,
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(r.json().lances.length, 1);
   const OF = r.json().lances[0];
-  const fv = (await pool.query('select v.statut from fiches.versions v join prod.of o on o.fiche_version_id = v.id where o.id = $1', [OF.id])).rows[0];
-  assert.equal(fv.statut, 'en_production');
+  const tv = (await pool.query('select technique_version_id from prod.of where id = $1', [OF.id])).rows[0];
+  assert.ok(tv.technique_version_id, 'OF relié à la version technique de la commande');
   // étiquettes refusées tant que la composition du tissu n'est pas saisie
   r = await appel('POST', `/api/prod/of/${OF.id}/etiquettes`, { jeton: J.atelier });
   assert.equal(r.json().erreur, 'composition_manquante');
@@ -207,24 +190,11 @@ test('OF lancés après BOM + gamme ; codes-barres ; étiquettes une par pièce,
   assert.ok(!/prix|montant|total/.test(JSON.stringify(r.json())));
 });
 
-test('dupliquer pour un autre client : nouvelle référence, source notée ; dupliquer une commande', async () => {
-  const f = (await appel('GET', `/api/fiches/${FICHE.id}`, { jeton: J.infographie })).json();
-  let r = await appel('POST', `/api/fiches/${FICHE.id}/dupliquer`, { jeton: J.infographie, body: { depuis: f.versions[0].id, client_id: 'autre' } });
-  assert.equal(r.statusCode, 201, r.body);
-  assert.notEqual(r.json().ref_produit, FICHE.ref_produit); assert.equal(r.json().source_fiche_id, FICHE.id); assert.equal(r.json().client_nom, 'Hôtel Sousse');
-  const boms = (await appel('GET', `/api/pf/boms?produit_id=${r.json().produit_id}`, { jeton: J.admin })).json();
-  assert.equal(boms.length, 1, 'BOM copiée');
-  r = await appel('POST', `/api/commandes/${CMD.id}/dupliquer`, { jeton: J.commercial, body: {} });
-  assert.equal(r.statusCode, 201, r.body);
-  assert.equal(r.json().statut, 'a_completer'); assert.equal(r.json().origine, 'duplication');
-  assert.equal((await pool.query(`select count(*)::int n from commercial.documents where collection = 'orders'`)).rows[0].n, 1, 'l’ancienne commande ne bouge pas');
-});
-
 test('droits : l’atelier ne crée pas de fiche, le magasin ne génère pas d’étiquettes, l’infographiste ne valide pas', async () => {
-  assert.equal((await appel('POST', '/api/fiches', { jeton: J.atelier, body: { code_article: 'P', sexe: 'F' } })).statusCode, 403);
+  assert.equal((await appel('POST', '/api/studio/commandes', { jeton: J.atelier, body: { client_id: CLIENT } })).statusCode, 403);
   const of = (await pool.query('select id from prod.of limit 1')).rows[0].id;
   assert.equal((await appel('POST', `/api/prod/of/${of}/etiquettes`, { jeton: J.magasin })).statusCode, 403);
-  assert.equal((await appel('POST', '/api/commandes-a-completer/1/valider', { jeton: J.infographie, body: { version: 1 } })).statusCode, 403);
+  assert.equal((await appel('POST', `/api/commandes/${CMD.id}/valider-studio`, { jeton: J.infographie, body: {} })).statusCode, 403);
   assert.equal((await appel('PUT', '/api/parametres/etiquettes', { jeton: J.commercial, body: { gs1_prefixe: '6191234' } })).statusCode, 403);
   // préfixe GS1 saisi → EAN-13 pour les nouveaux codes
   assert.equal((await appel('PUT', '/api/parametres/etiquettes', { jeton: J.admin, body: { gs1_prefixe: '6191234' } })).statusCode, 200);
@@ -232,12 +202,33 @@ test('droits : l’atelier ne crée pas de fiche, le magasin ne génère pas d�
   assert.ok(r.json().crees.length > 0 && r.json().crees.every((x) => x.type === 'EAN13' && E.eanValide(x.code) && x.code.startsWith('6191234')));
 });
 
-test('Basique n’est jamais un client de document de vente (commande, BL, facture)', async () => {
+test('0.19.1 codes-barres déjà portés par des étiquettes : suppression soumise à confirmation, recréation puis nouvelles étiquettes', async () => {
+  const pid = FICHE.produit_id;
+  const avant = (await appel('GET', `/api/produits/${pid}/codes-barres`, { jeton: J.commercial })).json();
+  const n = (await pool.query('select count(*)::int n from prod.etiquettes where produit_id = $1 and code_barres <> \'\'', [pid])).rows[0].n;
+  assert.ok(n > 0, 'des étiquettes avec code-barres existent pour ce produit');
+  let r = await appel('DELETE', `/api/produits/${pid}/codes-barres`, { jeton: J.commercial });
+  assert.equal(r.statusCode, 409); assert.equal(r.json().erreur, 'codes_imprimes'); assert.ok(r.json().etiquettes > 0);
+  assert.equal((await appel('GET', `/api/produits/${pid}/codes-barres`, { jeton: J.commercial })).json().length, avant.length);
+  r = await appel('DELETE', `/api/produits/${pid}/codes-barres?confirmer_etiquettes=true`, { jeton: J.commercial });
+  assert.equal(r.statusCode, 200); assert.equal(r.json().supprimes, avant.length);
+  // les étiquettes déjà générées restent (historique), avec leur ancien code
+  assert.equal((await pool.query('select count(*)::int n from prod.etiquettes where produit_id = $1 and code_barres <> \'\'', [pid])).rows[0].n, n);
+  r = await appel('POST', `/api/produits/${pid}/codes-barres`, { jeton: J.commercial, body: {} });
+  assert.equal(r.statusCode, 200); assert.ok(r.json().crees.length > 0);
+  for (const x of r.json().crees) assert.ok(!avant.some((y) => y.code === x.code));
+});
+
+test('un document de vente a toujours un client nommé', async () => {
   const n = (await appel('POST', '/api/commercial/numero', { jeton: J.commercial, body: { kind: 'order' } })).json().numero;
-  let r = await appel('PUT', '/api/commercial/orders', { jeton: J.commercial, body: { number: n, status: 'en_cours', client: { name: 'Basique' }, lines: [] } });
+  let r = await appel('PUT', '/api/commercial/orders', { jeton: J.commercial, body: { number: n, status: 'en_cours', client: { name: '' }, lines: [] } });
   assert.equal(r.json().erreur, 'client_obligatoire');
-  r = await appel('PUT', '/api/commercial/orders', { jeton: J.commercial, body: { number: n, status: 'en_cours', client: { name: '' }, lines: [] } });
+  r = await appel('PUT', '/api/commercial/orders', { jeton: J.commercial, body: { number: n, status: 'en_cours', client: { name: '   ' }, lines: [] } });
   assert.equal(r.json().erreur, 'client_obligatoire');
-  r = await appel('POST', `/api/fiches/versions/${(await pool.query("select v.id from fiches.versions v join fiches.fiches f on f.id = v.fiche_id where f.client_id is null and v.statut = 'brouillon' limit 1")).rows[0]?.id || 0}/proposer`, { jeton: J.infographie, body: {} });
-  assert.ok([400, 404].includes(r.statusCode));
+});
+
+test('la base garde ses protections sur l’historique : version proposée figée, fiche sans client refusée hors « à régulariser »', async () => {
+  await assert.rejects(pool.query(`update fiches.versions set config_studio = '{}' where id = $1`, [H.v1]), /figée/);
+  await assert.rejects(pool.query('delete from fiches.versions where id = $1', [H.v1]), /Suppression interdite/);
+  await assert.rejects(pool.query(`insert into fiches.fiches (produit_id, reference) values ($1, $2)`, [H.produit.id, H.produit.reference]), /fiches_client_si_non_regularisee|duplicate|unique/);
 });

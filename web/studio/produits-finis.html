@@ -39,6 +39,15 @@
   .calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
   .calc div{background:#f2ece4;border-radius:6px;padding:6px 10px}
   .calc span{display:block;font-size:11.5px;color:var(--ink2)} .calc b{font-size:14px}
+  .calc b small{font-weight:400;font-size:11px;color:var(--ink2)}
+  .calc div.fort{background:#e3edf7;border:1px solid #b9cfe6} .calc div.fort b{color:var(--brand-d);font-size:15px}
+  .pri-res{margin-top:8px}
+  label .aide{font-size:11px;color:var(--ink2);font-weight:400}
+  .cb-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+  .cb{margin:0;background:#fff;border:1px solid var(--rule);border-radius:6px;padding:6px;text-align:center}
+  .cb img{width:100%;height:auto;display:block}
+  .cb figcaption{font-size:12px;margin-top:3px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+  button.danger{border-color:#a4261c;color:#a4261c}
   .flash{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:var(--brand-d);color:#fff;padding:9px 16px;border-radius:8px;z-index:10;max-width:90%}
   .flash.err{background:#a4261c}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}
@@ -58,15 +67,18 @@
 </header>
 <main>
   <section class="box">
-    <div class="row"><label>Recherche<input id="q" placeholder="référence, client…"></label>
+    <div class="row"><label>Recherche<input id="q" placeholder="référence, désignation, client…"></label>
       <label>État<select id="fetat"><option value="">Tous</option><option value="basique">Basiques</option><option value="specifique">Spécifiques</option></select></label>
       <span class="sp" style="flex:1"></span><span class="small mute" id="compte"></span></div>
-    <table><thead><tr><th>Référence</th><th>Code</th><th>Client</th><th>État</th><th>Taillant</th><th class="n">Prix HT</th><th class="n">PRI</th><th>Modifié</th><th></th></tr></thead>
+    <table><thead><tr><th>Référence</th><th>Code</th><th>Fabrication</th><th>Client</th><th>État</th><th>Taillant</th><th class="n">Prix HT</th><th class="n">PRI</th><th>Modifié</th><th></th></tr></thead>
       <tbody id="liste"></tbody></table>
     <p class="small mute" id="note-prix"></p>
   </section>
 </main>
 <div id="dlg"></div>
-<script src="produits-finis.js"></script>
+<script src="/recherche-select.js?v=0.22.17"></script>
+
+<script src="produits-finis.js?v=0.22.1"></script>
+<script src="studio-fenetres-interne.js?v=0.22.24"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@ async function fond(pdf, k) {
 
 /**
  * Document générique au format DIGITAL-TEX.
- * d = { titre, fond: 'facture'|'bl', numero, date, refs, client:{code,name,address,city,country,mf}, devise,
+ * d = { titre, fond: 'facture'|'bl', numero, date, refs, client:{code,groupe,name,address,city,country,mf,phone,tel1,liv_address,liv_city,doc_facture,doc_bl}, devise,
  *       lignes:[{code, designation, qte, unite, pu, remise, montant, service}], prix: bool,
  *       totaux:{ht, remise, fodec, tauxFodec, tva, tauxTva, ttc, acompte, net, timbre}, bc, lettres:{libelle, montant},
  *       extras:[[libellé, valeur]], livreur: bool, annule: bool, nomFichier }
@@ -64,15 +64,28 @@ export async function buildDocDT(d) {
     let ts = 30; while (ts > 14 && w(d.titre, ts, B) > 262) ts -= 0.5;
     t(d.titre, 55, 135, ts, B, NAVY);
 
-    // cadre client (entre les crochets)
+    // cadre client (entre les crochets) — 0.22.8 : ordre demandé le 05/11/2026 — groupe, nom du client,
+    // adresse de livraison, code TVA, téléphone.
     const c = d.client || {};
     const xc = 332, wc = 238;
     t(c.code || '', xc + 4, 38, 9, B);
+    const g0 = String(c.groupe || '').trim();
+    const xg = xc + 4 + (c.code ? w(c.code, 9, B) + 12 : 0);
+    let yl = 38;
+    if (g0) { t(fit(g0, 9.5, B, xc + wc - 4 - xg), xg, 38, 9.5, B); yl = 50; }
     const nom = wrap(c.name || '', 10, B, wc - (c.code ? w(c.code, 9, B) + 14 : 0) - 6, 2);
-    nom.forEach((l, i) => t(l, xc + 4 + (c.code ? w(c.code, 9, B) + 12 : 0), 38 + i * 13, 10, B));
-    let ya = 38 + nom.length * 13 + 12;
-    for (const l of [...wrap(c.address || '', 9.5, B, wc - 8, 2), ...wrap([c.city, c.country].filter(Boolean).join(' '), 9.5, B, wc - 8, 1)]) { if (ya > (c.mf ? 112 : 124)) break; t(l, xc + 4, ya, 9.5, B); ya += 12; }
-    if (c.mf) t(c.mf, xc + 4, 127, 9.5, R); // au-dessus du crochet bas (lisible)
+    nom.forEach((l, i) => t(l, xg, yl + i * 12.5, 10, B));
+    let ya = yl + nom.length * 12.5 + 6;
+    // 0.17.2 : adresse(s) choisie(s) pour ce document ; 0.22.8 : la livraison est imprimée par défaut quand elle existe
+    const blocs = c.adresses || [{ address: c.address, city: c.city }];
+    const deux = blocs.length > 1;
+    const lignesAdr = blocs.flatMap((a) => [...wrap((deux && a.label ? a.label + ' : ' : '') + (a.address || ''), deux ? 8.6 : 9.5, B, wc - 8, deux ? 1 : 2), ...wrap([a.city, c.country].filter(Boolean).join(' '), deux ? 8.6 : 9.5, B, wc - 8, 1)]).filter((l) => l.trim());
+    for (const l of lignesAdr) { if (ya > (c.mf || c.phone || c.tel1 ? 104 : 124)) break; t(l, xc + 4, ya, deux ? 8.6 : 9.5, B); ya += deux ? 10.5 : 12; }
+    const tel = String(c.phone || c.tel1 || '').trim();
+    if (c.mf || tel) {
+      const idl = [c.mf ? 'Code TVA : ' + c.mf : '', tel ? 'Tél : ' + tel : ''].filter(Boolean).join('  ·  ');
+      t(fit(idl, 9, R, wc - 8), xc + 4, 127, 9, R); // au-dessus du crochet bas (lisible)
+    }
 
     // bandeau NUMERO / DATE / REFERENCES / FOLIO
     center(d.numero || '', 78.3, 162.7, 172, 10.5, R);
@@ -169,13 +182,29 @@ export function lignesFactureDT(inv, X) {
   return out;
 }
 
-export function dataFacture(inv, { clientCode } = {}) {
+/** 0.17.2 : adresse(s) du client à imprimer selon le document (facture : doc_facture, BL : doc_bl). Documents anciens
+ *  (sans adresse de livraison) : adresse habituelle. Livraison demandée mais vide : siège social. */
+export function adressesDoc(c, doc) {
+  c = c || {};
+  const siege = { label: 'Siège', address: c.address || '', city: c.city || '' };
+  const liv = { label: 'Livraison', address: c.liv_address || '', city: c.liv_city || '' };
+  const aLiv = !!(liv.address || liv.city);
+  const choix = (doc === 'bl' ? c.doc_bl : c.doc_facture) || (doc === 'bl' ? 'livraison' : 'siege');
+  // 0.22.8 : l'adresse de livraison est demandée sur tous les documents — elle gagne dès qu'elle existe ;
+  // « les deux » garde l'impression des deux adresses ; sans adresse de livraison, le siège social.
+  if (choix === 'les_deux' && aLiv) return [siege, liv];
+  if (aLiv) return [liv];
+  return [siege];
+}
+
+export function dataFacture(inv, { clientCode, client } = {}) {
   const X = invoiceTotals(inv), C = devDe(inv), exp = !!inv.export || C !== 'DT';
+  const CL = { ...(client || {}), ...(inv.client || {}) }; // 0.22.8 : fiche client complète (groupe, téléphone, livraison)
   const cmds = (inv.orderNumbers || []).length ? inv.orderNumbers : inv.orderNumber ? [inv.orderNumber] : [];
   return {
     titre: exp ? 'FACTURE / INVOICE' : 'FACTURE', fond: 'facture', numero: inv.number, date: inv.date, devise: C,
     refs: [(inv.blNumbers || []).length ? 'BL ' + inv.blNumbers.join(', ') : '', cmds.length ? (cmds.length > 1 ? 'Commandes ' : 'Commande ') + cmds.join(', ') : '', C !== 'DT' ? 'Devise ' + C : '', inv.incoterm ? 'Incoterm ' + inv.incoterm : ''].filter(Boolean).join(' · '),
-    client: { ...(inv.client || {}), code: clientCode || inv.client?.code || '' },
+    client: { ...CL, code: clientCode || CL.code || '', adresses: adressesDoc(CL, 'facture') },
     lignes: lignesFactureDT(inv, X), totaux: totauxDT(inv, X, r3(+inv.advance || 0)), pieces: pieces(inv.lines), bc: inv.clientPO || '',
     lettres: { libelle: 'FACTURE', montant: X.net },
     extras: [['Échéance', fr(inv.due)], ['Mode de règlement', inv.paymentMode], ['Référence El Fatoora (TTN)', inv.ttnRef],
@@ -185,9 +214,10 @@ export function dataFacture(inv, { clientCode } = {}) {
 }
 
 /** Bon de livraison : prix repris de la commande (HT, comme le modèle) ; sans le droit « prix », aucun montant. */
-export function dataBL(bl, order, g = {}, { clientCode } = {}) {
+export function dataBL(bl, order, g = {}, { clientCode, client } = {}) {
   const ol = (id) => ((order && order.lines) || []).find((x) => x.id === id) || {};
   const exp = order && (order.export || devDe(order) !== 'DT');
+  const CL = { ...(client || {}), ...(bl.client || {}) }; // 0.22.8 : fiche client complète (groupe, téléphone, livraison)
   const lines = (bl.lines || []).filter((l) => +l.qty > 0).map((l) => { const o = ol(l.lineId); return { designation: [l.designation, l.staff && 'Staff ' + l.staff, l.color, l.size].filter(Boolean).join(' · '), qty: +l.qty, pu: o.pu, article: o.article || '', unite: o.unite || '' }; });
   const prix = lines.length > 0 && lines.every((l) => l.pu !== undefined && l.pu !== null);
   const inv = { tva: exp ? 0 : +g.tva || 0, fodec: exp ? 0 : +g.fodec || 0, timbre: exp ? 0 : +g.timbre || 0, pricesTTC: exp ? false : order?.pricesTTC !== false, lines: lines.map((l) => ({ ...l, pu: +l.pu || 0 })) };
@@ -195,7 +225,7 @@ export function dataBL(bl, order, g = {}, { clientCode } = {}) {
   return {
     titre: 'BON DE LIVRAISON', fond: 'bl', numero: bl.number, date: bl.date, devise: devDe(order),
     refs: [bl.orderNumber ? 'Commande ' + bl.orderNumber : ''].filter(Boolean).join(' · '),
-    client: { ...(bl.client || {}), code: clientCode || bl.client?.code || '' },
+    client: { ...CL, code: clientCode || CL.code || '', adresses: adressesDoc(CL, 'bl') },
     lignes: lignesDT(X), prix, totaux: totauxDT(inv, X), pieces: pieces(lines), bc: bl.clientPO || '',
     lettres: { libelle: 'LIVRAISON', montant: X.net }, livreur: true,
     extras: [['Observations', bl.note]], annule: bl.status === 'annule',
@@ -204,10 +234,11 @@ export function dataBL(bl, order, g = {}, { clientCode } = {}) {
 
 const resumeDetailDT = (d) => { const m = new Map(); for (const x of d || []) { if (!(+x.qte > 0)) continue; const k = x.couleur || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(`${x.taille || 'TU'}×${+x.qte}`); } return [...m.entries()].map(([c, t]) => `${c ? c + ' ' : ''}${t.join(' ')}`).join(' · '); };
 /** Devis, proforma, avoir (module Ventes) → document DIGITAL-TEX. */
-export function dataVente(type, d, { clientCode, societe } = {}) {
+export function dataVente(type, d, { clientCode, client, societe } = {}) {
   const inv = { tva: +d.tva || 0, fodec: +d.fodec || 0, timbre: +d.timbre || 0, pricesTTC: !!d.prix_ttc,
     lines: (d.lignes || []).map((l) => ({ designation: [l.designation, l.couleur, l.taille].filter(Boolean).join(' · ') + (Array.isArray(l.detail) && l.detail.length ? ' (' + resumeDetailDT(l.detail) + ')' : ''), qty: +l.qte || 0, pu: +l.pu || 0, remise: +l.remise || 0, article: l.produit || '', service: !!l.service })) };
   const X = invoiceTotals(inv), exp = d.type_client === 'export' || (d.devise && d.devise !== 'DT');
+  const CL = { ...(client || {}), ...(d.client || {}) }; // 0.22.8 : fiche client complète (groupe, téléphone, livraison)
   const en = d.langue === 'en';
   const titre = { devis: en ? 'QUOTATION' : 'DEVIS', proformas: en ? 'PROFORMA INVOICE' : 'FACTURE PROFORMA', avoirs: en ? 'CREDIT NOTE' : 'AVOIR' }[type];
   const prix = d.ht !== undefined && d.net !== undefined;
@@ -215,7 +246,7 @@ export function dataVente(type, d, { clientCode, societe } = {}) {
     titre, fond: 'facture', numero: d.numero, date: d.date, devise: d.devise || 'DT', prix,
     refs: [type === 'avoirs' ? 'Facture ' + (d.facture_num || '') : '', d.ref_client ? 'Réf. ' + d.ref_client : '', d.origine_num ? 'Devis ' + d.origine_num : '', d.devise && d.devise !== 'DT' ? 'Devise ' + d.devise : '',
       d.incoterm ? `Incoterm ${d.incoterm}${d.lieu_incoterm ? ' ' + d.lieu_incoterm : ''} (Incoterms 2020)` : ''].filter(Boolean).join(' · '),
-    client: { ...(d.client || {}), code: clientCode || '' },
+    client: { ...CL, code: clientCode || CL.code || '', adresses: adressesDoc(CL, 'facture') },
     lignes: lignesDT(X), totaux: totauxDT(inv, X), pieces: pieces(inv.lines), bc: type === 'avoirs' ? '' : d.ref_client || '',
     lettres: { libelle: { devis: 'OFFRE', proformas: 'FACTURE PROFORMA', avoirs: 'FACTURE D’AVOIR' }[type], montant: X.net },
     extras: [['Motif', type === 'avoirs' ? d.motif : ''], ['Valable jusqu’au', type !== 'avoirs' ? fr(d.validite) : ''], ['Conditions', d.conditions],

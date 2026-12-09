@@ -185,6 +185,7 @@ module.exports = async function routesParametres(app) {
     stock_pf: { lot: 6, etat: 'Prévu au lot 6' },
     parametres: { lot: 2, etat: 'En service', actif: true },
     compta_generale: { lot: 8, etat: 'Retenues à la source, journaux et balance, plan comptable, CMUP', actif: true },
+    rh: { lot: 9, etat: 'Personnes (salariés et ouvriers) · paie au lot 9', actif: true },
   };
   app.get('/api/accueil', { preHandler: CONNECTE }, async (req) => {
     const cat = await D.catalogue();

@@ -164,8 +164,9 @@ module.exports = async function routesUtilisateurs(app) {
     const h = pin ? await mdp.hacher(pin) : null;
     const r = await transaction(async (c) => {
       const u = await c.query(
-        `update noyau.utilisateurs set pin_hash = $2, pin_echecs = 0, pin_verrouille_jusqu = null, maj_le = now(), version = version + 1
-          where id = $1 returning id, identifiant`, [req.params.id, h]);
+        `update noyau.utilisateurs set pin_hash = $2, pin_echecs = 0, pin_verrouille_jusqu = null,
+          pin_maj_le = now(), pin_maj_par = $3, maj_le = now(), version = version + 1
+          where id = $1 returning id, identifiant`, [req.params.id, h, req.utilisateur.id]);
       if (!u.rows[0]) return null;
       if (!pin) await c.query('update noyau.sessions set revoquee_le = now() where utilisateur_id = $1 and revoquee_le is null', [req.params.id]);
       await S.auditer(c, req, pin ? 'pin_defini' : 'pin_retire', { entite: 'utilisateur', entiteId: req.params.id });
@@ -173,6 +174,60 @@ module.exports = async function routesUtilisateurs(app) {
     });
     if (!r) return erreur(reply, 404, 'introuvable', 'Utilisateur introuvable.');
     return { identifiant: r.identifiant, pin_actif: !!pin };
+  });
+
+  // ---- Gestion complete des codes PIN de la tablette (Super administrateur seulement, non delegable) ----
+  // Liste : etat de chaque compte pour la tablette atelier. Aucun PIN n'est jamais renvoye (hachage seul).
+  app.get('/api/utilisateurs/pins', { preHandler: ADMIN }, async () => {
+    const { rows } = await pool.query(`select u.id, u.identifiant, u.nom_complet, u.actif,
+        u.pin_hash is not null as pin_actif, u.pin_echecs,
+        coalesce(u.pin_verrouille_jusqu > now(), false) as pin_verrouille, u.pin_verrouille_jusqu,
+        u.pin_maj_le, coalesce(p.nom_complet, p.identifiant) as pin_maj_par,
+        (select count(*)::int from noyau.sessions s where s.utilisateur_id = u.id and s.revoquee_le is null and s.expire_le > now()) as sessions_ouvertes,
+        array(select ro.code from noyau.utilisateur_roles ur join noyau.roles ro on ro.id = ur.role_id
+              where ur.utilisateur_id = u.id order by ro.id) as roles
+      from noyau.utilisateurs u left join noyau.utilisateurs p on p.id = u.pin_maj_par
+      order by u.actif desc, u.nom_complet`);
+    return rows;
+  });
+
+  // Journal : toutes les operations PIN, qui et quand (preuve d'audit).
+  app.get('/api/utilisateurs/pins/journal', { preHandler: ADMIN }, async () => {
+    const { rows } = await pool.query(`select a.id, a.horodatage, a.action, a.details,
+        coalesce(a.identifiant, 'systeme') as par, coalesce(t.nom_complet, t.identifiant, '') as cible
+      from noyau.audit a
+      left join noyau.utilisateurs t on t.id::text = a.entite_id
+      where a.action in ('pin_defini', 'pin_retire', 'pin_deverrouille')
+      order by a.id desc limit 80`);
+    return rows;
+  });
+
+  // Retrait du PIN : la tablette n'accepte plus ce compte, ses sessions atelier sont fermees.
+  app.delete('/api/utilisateurs/:id/pin', {
+    preHandler: ADMIN, schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } } },
+  async (req, reply) => {
+    const r = await transaction(async (c) => {
+      const u = await c.query(`update noyau.utilisateurs set pin_hash = null, pin_echecs = 0, pin_verrouille_jusqu = null,
+          pin_maj_le = now(), pin_maj_par = $2, maj_le = now(), version = version + 1
+          where id = $1 returning id, identifiant`, [req.params.id, req.utilisateur.id]);
+      if (!u.rows[0]) return null;
+      await c.query('update noyau.sessions set revoquee_le = now() where utilisateur_id = $1 and revoquee_le is null', [req.params.id]);
+      await S.auditer(c, req, 'pin_retire', { entite: 'utilisateur', entiteId: req.params.id });
+      return u.rows[0];
+    });
+    if (!r) return erreur(reply, 404, 'introuvable', 'Utilisateur introuvable.');
+    return { identifiant: r.identifiant, pin_actif: false };
+  });
+
+  // Deverrouillage du seul PIN (ne touche pas au verrouillage du mot de passe).
+  app.post('/api/utilisateurs/:id/pin/deverrouiller', {
+    preHandler: ADMIN, schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } } },
+  async (req, reply) => {
+    const r = await pool.query(`update noyau.utilisateurs set pin_echecs = 0, pin_verrouille_jusqu = null, maj_le = now()
+        where id = $1 returning identifiant`, [req.params.id]);
+    if (!r.rows[0]) return erreur(reply, 404, 'introuvable', 'Utilisateur introuvable.');
+    await S.auditer(pool, req, 'pin_deverrouille', { entite: 'utilisateur', entiteId: req.params.id });
+    return { ok: true, identifiant: r.rows[0].identifiant };
   });
 
   // Sessions ouvertes d'un compte + fermeture à distance (poste perdu, départ d'un salarié…)
