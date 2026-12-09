@@ -270,7 +270,7 @@ async function testerServeur() {
   if (el) {
     el.className = 'serveur ' + (SERVEUR.ok ? 'ok' : 'ko');
     el.textContent = SERVEUR.ok ? `serveur · ${SERVEUR.ms} ms` : 'serveur injoignable';
-    el.title = SERVEUR.ok ? `app.vethypro.com — API ${SERVEUR.info.version}, base ${SERVEUR.info.base}, ${SERVEUR.info.postgres || ''}. Vérifié à ${SERVEUR.vu.toLocaleTimeString('fr-FR')}` : 'Le serveur ne répond pas : vérifiez la connexion Internet. Vos saisies non enregistrées restent à l’écran.';
+    el.title = SERVEUR.ok ? `app.vethypro.com — base ${SERVEUR.info.base}, base Studio ${SERVEUR.info.base_studio || 'ok'}. Vérifié à ${SERVEUR.vu.toLocaleTimeString('fr-FR')}` : 'Le serveur ne répond pas : vérifiez la connexion Internet. Vos saisies non enregistrées restent à l’écran.';
   }
   const carte = $('#carte-serveur'); if (carte) carte.outerHTML = carteServeur();
   return SERVEUR.ok;
@@ -280,7 +280,7 @@ addEventListener('online', testerServeur); addEventListener('offline', testerSer
 function carteServeur() {
   const s = SERVEUR;
   return `<div class="chiffre ${s.ok === false ? 'alerte' : ''}" id="carte-serveur"><b>${s.ok == null ? '…' : s.ok ? s.ms + ' ms' : 'Hors ligne'}</b>
-    <span>${s.ok ? `Serveur en ligne · API ${esc(s.info.version)} · base ${esc(s.info.base)}` : s.ok === false ? 'Serveur injoignable' : 'Test de la connexion…'}</span></div>`;
+    <span>${s.ok ? `Serveur en ligne · base ${esc(s.info.base)}` : s.ok === false ? 'Serveur injoignable' : 'Test de la connexion…'}</span></div>`;
 }
 
 /* ================================================================ cadres persistants (Studio 3D, Gestion, Catalogue) */

@@ -1,5 +1,45 @@
 # Notes de version — ERP DIGITAL-TEX
 
+## 0.22.37 — 09/12/2026 22:10 Tunis (nginx + scripts) — CSP report-only, COOP, Permissions-Policy ; sauvegarde hors site prête
+- EN-TETES : nouveau fichier `nginx/conf.d/entetes.conf`, inclus par le serveur et par chaque location qui
+  definit ses propres en-tetes (nginx n'herite pas des qu'un `add_header` existe au niveau courant). Il porte
+  les cinq en-tetes existants plus trois nouveaux :
+  - `Content-Security-Policy-Report-Only` : default-src 'self', script 'self' 'unsafe-inline' 'unsafe-eval'
+    'wasm-unsafe-eval' blob:, worker blob:, img/font data: blob:, frame-src 'self', object-src 'none',
+    base-uri/form-action 'self'. VOLONTAIREMENT en report-only : la coquille a des scripts inline et le
+    Studio utilise WebAssembly + workers. Rien n'est bloque ; les violations apparaissent dans la console.
+  - `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()` — la camera reste
+    autorisee pour la tablette atelier (photo sur l'OF).
+  - `Cross-Origin-Opener-Policy: same-origin`.
+- Verifie : `nginx -t` OK, rechargement a chaud, en-tetes presents sur `/`, ecran de connexion intact dans un
+  vrai Chrome apres le changement.
+- SAUVEGARDE HORS SITE : `scripts/sauvegarde-hors-site.sh` (chiffrement par cle PUBLIQUE GPG, envoi SSH ou
+  rclone) + `scripts/SAUVEGARDE-HORS-SITE.md` (mode d'emploi, restauration). Il chiffre la derniere sauvegarde
+  de la base ET des fichiers, verifie que le resultat est bien un message OpenPGP, journalise chaque etape, et
+  s'arrete avec un message clair en cas d'echec. Teste : aller-retour chiffrement/dechiffrement sur un fichier
+  de 200 Ko (identique apres dechiffrement), chemin « non configure », chemin « rclone absent ».
+  Ligne de cron ecrite mais COMMENTEE : il manque la destination et la cle publique du proprietaire
+  (`/opt/erp/.env.sauvegarde`). Rien n'a ete invente.
+- DURCISSEMENT : `scripts/DURCISSEMENT-SERVEUR.md` — commandes exactes a coller pour ufw (deny incoming,
+  22/80/443, enable), SSH (plus de root, plus de mot de passe) et fail2ban, avec les controles attendus et le
+  retour arriere. Constat : ufw installe sans aucune regle, fail2ban absent, `PermitRootLogin yes`.
+- Sauvegarde nginx : /opt/erp/sauvegardes/code/app.conf.avant-lot7-*
+
+
+## 0.22.19 — 09/12/2026 21:25 Tunis (API) — /api/sante ne renseigne plus la pile + 3e copie morte sortie
+- `/api/sante` (public) ne renvoie plus que l'etat : `{statut, service, base, base_studio}`. La version de l'API et
+  celle de PostgreSQL (16.15) sont retirees : elles renseignaient un visiteur sans compte sur la pile et ses mises
+  a jour. La surveillance garde un indicateur simple (`statut: ok|degrade`, HTTP 200 / 503) et le HEALTHCHECK Docker
+  continue de fonctionner. La version reste dans les journaux de demarrage et dans ce fichier.
+- WEB 0.22.36 : la pastille serveur et la carte de connexion de la coquille affichent « base ok » / « base Studio ok »
+  au lieu de « API 0.22.x · PostgreSQL 16.15 ». `erp-coquille.js?v=0.22.36`.
+- 3e copie morte sortie de `api/` : `api/studio-src` (208 Ko, copie ancienne de `/opt/erp/studio-src`, non utilisee
+  par le Dockerfile ni par les tests — le montage des tests pointe sur `/opt/erp/studio-src`). Meme operation que
+  le lot precedent : archive dans `archives/`, puis retrait.
+- Tests : 337 cas, 336 OK, 1 echec preexistant (fiche-unique, PDF). Deploiement verifie : image 0.22.19 saine,
+  `/api/sante` sans version ni PostgreSQL, `index.html` sert `erp-coquille.js?v=0.22.36`, md5 conteneur = disque.
+
+
 ## 0.22.35 — 09/12/2026 20:35 Tunis (web seul) — DOCS A LA DEMANDE + NOYAU SORTI DE LA PAGE
 - `docs-dt.js` (446 Ko, module d'impression des documents) n'est plus charge au demarrage : il ne sert qu'a
   imprimer une facture, un devis, une proforma ou un avoir. Nouveau `chargerDocsDT()` dans `erp-coquille.js`

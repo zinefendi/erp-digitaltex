@@ -43,16 +43,19 @@ function construire(opts = {}) {
     }
   });
 
+  // 0.22.36 : endpoint PUBLIC de surveillance — il ne dit plus QUE l'etat des bases.
+  // La version de l'API et celle de PostgreSQL ont ete retirees : elles renseignaient un
+  // visiteur sans compte sur la pile et ses mises a jour. La version reste dans les journaux
+  // de demarrage et dans NOTES-VERSIONS.md.
   app.get('/api/sante', async (req, reply) => {
     try {
-      const r = await pool.query('select now() as heure, version() as version');
+      await pool.query('select 1');
       // 0.20.0 : base Studio — son absence n'empêche pas la Gestion de répondre (statut 200)
       // 0.21.0 : mode dégradé (préparation de la base Studio en échec) → statut 'degrade', base_studio 'indisponible'
       let baseStudio = 'ok';
       if (!studioDisponible()) baseStudio = 'indisponible';
       else { try { await poolStudio.query('select 1'); } catch (e) { baseStudio = 'injoignable'; req.log.error(e); } }
-      return { statut: baseStudio === 'ok' ? 'ok' : 'degrade', service: 'erp-digitaltex-api', version: VERSION, base: 'ok', base_studio: baseStudio,
-        heure_base: r.rows[0].heure, postgres: r.rows[0].version.split(' ').slice(0, 2).join(' ') };
+      return { statut: baseStudio === 'ok' ? 'ok' : 'degrade', service: 'erp-digitaltex-api', base: 'ok', base_studio: baseStudio };
     } catch (e) {
       req.log.error(e);
       reply.code(503);

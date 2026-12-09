@@ -22,7 +22,7 @@ services:
 
   api:
     build: ./api
-    image: erp-api:0.22.18
+    image: erp-api:0.22.19
     container_name: erp-api
     restart: unless-stopped
     env_file: .env
