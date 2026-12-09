@@ -8,8 +8,10 @@ SHA=$1; DEPOT=/opt/erp/code-source/erp.git; OUT=/opt/erp/journaux/tests; mkdir -
 # et le second echouait sur « port is already allocated ».
 exec 9>/tmp/erp-ci.lock
 flock 9
-# Port libre au hasard dans une plage haute (evite 5433 s'il est deja pris).
-PORT=$(shuf -i 20000-29999 -n 1)
+# Port IMPOSE a 5433 : tests/_base.js n'autorise une base locale que sur ce port
+# (PGHOST=127.0.0.1 + PGPORT=5433). La collision entre deux envois rapproches est
+# reglee par le verrou flock ci-dessus, pas en changeant de port.
+PORT=5433
 W=$(mktemp -d /tmp/erp-ci.XXXXXX); DB=erp-ci-db-$$; LOG="$OUT/$SHA.txt"
 nettoyer() { docker rm -f "$DB" >/dev/null 2>&1; docker run --rm -v "$W:/w" alpine:3 rm -rf /w/api >/dev/null 2>&1; rm -rf "$W"; }
 trap nettoyer EXIT
